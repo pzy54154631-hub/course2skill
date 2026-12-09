@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://course2skill.local/schemas/transfer_graph.schema.json",
+  "title": "Course2Skill Far-Transfer Graph Schema (Barnett & Ceci Taxonomy)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "taxonomy_reference", "disclaimer", "skill_families"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "taxonomy_reference": { "type": "string" },
+    "disclaimer": { "type": "string" },
+    "skill_families": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "edge_id",
+          "transfer_type",
+          "status",
+          "course_concept",
+          "industry_skill",
+          "target_roles",
+          "assumption_delta",
+          "evidence"
+        ],
+        "properties": {
+          "edge_id": { "type": "string" },
+          "transfer_type": { "type": "string", "enum": ["near", "far"] },
+          "status": { "type": "string", "enum": ["proposed", "expert_reviewed", "empirically_tested"] },
+          "course_concept": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "canonical_courses", "topic"],
+            "properties": {
+              "id": { "type": "string" },
+              "canonical_courses": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+              "topic": { "type": "string" }
+            }
+          },
+          "industry_skill": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "observable_task", "external_prerequisites", "rubric_dimensions"],
+            "properties": {
+              "id": { "type": "string" },
+              "observable_task": { "type": "string" },
+              "external_prerequisites": { "type": "array", "items": { "type": "string" } },
+              "rubric_dimensions": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+                },
+                "minItems": 4
+              }
+            }
+          },
+          "target_roles": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["role_family", "seniority", "domain"],
+              "properties": {
+                "role_family": { "type": "string" },
+                "seniority": { "type": "string" },
+                "domain": { "type": "string" }
+              }
+            }
+          },
+          "assumption_delta": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "textbook_assumption",
+                "production_violation",
+                "detection_method",
+                "consequence",
+                "justified_response"
+              ],
+              "properties": {
+                "textbook_assumption": { "type": "string" },
+                "production_violation": { "type": "string" },
+                "detection_method": { "type": "string" },
+                "consequence": { "type": "string" },
+                "justified_response": { "type": "string" }
+              }
+            }
+          },
+          "diagnostic_pair_ids": { "type": "array", "items": { "type": "string" } },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source_uri", "note"],
+              "properties": {
+                "source_uri": { "type": "string" },
+                "note": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

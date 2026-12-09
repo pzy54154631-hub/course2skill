@@ -1,0 +1,25 @@
+name: Course2Skill CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-eval:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[test]"
+      - name: Run all 7 test suites
+        run: pytest -q
+      - name: Run reproducible transfer & RCT design harnesses
+        run: |
+          python -m eval.run_transfer_benchmark
+          python -m eval.run_randomized_eval_design

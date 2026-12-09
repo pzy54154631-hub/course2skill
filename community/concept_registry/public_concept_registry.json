@@ -1,0 +1,143 @@
+{
+  "schema_version": "1.0.0",
+  "registry_id": "course2skill_public_concept_ids",
+  "registry_version": "1.0.0",
+  "description": "Every canonical public concept ID that a concept handoff may carry: the three flagship Course2Skill course concepts and the sixteen SyllabusGuard community glossary IDs. An identifier outside this list is rejected, whatever its shape.",
+  "crosswalk_status": "maintainer_reviewed",
+  "crosswalk_note": "A crosswalk entry records topical relevance of a public concept to a local skill family. It is not evidence of transfer, mastery, or readiness. A registered concept with no skill family is accepted and reported as unmapped.",
+  "concepts": [
+    {
+      "id": "hypothesis_testing_power",
+      "source": "course2skill_transfer_graph",
+      "source_catalog": "appm_ds_skills",
+      "skill_families": ["stat_testing_to_ab_experimentation"],
+      "rationale": "Flagship course concept of this skill family."
+    },
+    {
+      "id": "svd_conditioning_projection",
+      "source": "course2skill_transfer_graph",
+      "source_catalog": "appm_ds_skills",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "Flagship course concept of this skill family."
+    },
+    {
+      "id": "gradients_taylor_approximation",
+      "source": "course2skill_transfer_graph",
+      "source_catalog": "appm_ds_skills",
+      "skill_families": ["calc_gradients_to_optimization_diagnostics"],
+      "rationale": "Flagship course concept of this skill family."
+    },
+    {
+      "id": "epsilon_delta",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "appm_calculus_zh_en",
+      "skill_families": [],
+      "rationale": "Limit definitions have no local skill family yet."
+    },
+    {
+      "id": "chain_rule_multivariable",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "appm_calculus_zh_en",
+      "skill_families": ["calc_gradients_to_optimization_diagnostics"],
+      "rationale": "Gradients of composed functions underlie the optimization diagnostics in this family."
+    },
+    {
+      "id": "taylor_remainder",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "appm_calculus_zh_en",
+      "skill_families": ["calc_gradients_to_optimization_diagnostics"],
+      "rationale": "The remainder bound is the textbook assumption that local linearization breaks under large shocks."
+    },
+    {
+      "id": "office_hours_etiquette",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "appm_calculus_zh_en",
+      "skill_families": [],
+      "rationale": "A study-skills entry, not a technical course concept."
+    },
+    {
+      "id": "linear_independence",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "linear_algebra_zh_en",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "Near-dependent feature columns are the production violation in this family."
+    },
+    {
+      "id": "orthogonality_projection",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "linear_algebra_zh_en",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "Least-squares projection is the estimator whose stability this family diagnoses."
+    },
+    {
+      "id": "phase_plane_stability",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "linear_algebra_zh_en",
+      "skill_families": [],
+      "rationale": "Dynamical-systems stability has no local skill family yet."
+    },
+    {
+      "id": "rank_nullity",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "linear_algebra_zh_en",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "Rank deficiency of the design matrix is the exact-collinearity case in this family."
+    },
+    {
+      "id": "bayes_theorem",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": [],
+      "rationale": "Bayesian updating has no local skill family yet."
+    },
+    {
+      "id": "p_value",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": ["stat_testing_to_ab_experimentation"],
+      "rationale": "Fixed-horizon p-value interpretation is the textbook assumption that peeking violates."
+    },
+    {
+      "id": "confidence_interval",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": ["stat_testing_to_ab_experimentation"],
+      "rationale": "Interval coverage depends on the same fixed-horizon and independence assumptions."
+    },
+    {
+      "id": "bias_variance",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "Regularizing an ill-conditioned fit trades variance for bias in this family's remedy."
+    },
+    {
+      "id": "eigenvalues_pca",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "PCA fit before the train/test split is the leakage case in this family."
+    },
+    {
+      "id": "central_limit_theorem",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": ["stat_testing_to_ab_experimentation"],
+      "rationale": "The z-test readout relies on independent units, which clustered sessions violate."
+    },
+    {
+      "id": "mle",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": [],
+      "rationale": "Likelihood estimation has no local skill family yet."
+    },
+    {
+      "id": "multicollinearity",
+      "source": "syllabusguard_glossary",
+      "source_catalog": "probability_ds_zh_en",
+      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
+      "rationale": "Collinear features are the ill-conditioning case in this family."
+    }
+  ]
+}

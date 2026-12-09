@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "course2skill"
+version = "0.1.0"
+description = "Public classroom-to-industry transfer diagnostics"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.6,<3", "jsonschema[format]>=4.18", "numpy>=1.24", "scipy>=1.10", "httpx>=0.27",
+                "fastapi", "uvicorn", "typer"]
+
+[project.optional-dependencies]
+# The API, web client, and CLI run from the core install. "service" remains as an
+# empty alias so older install commands keep resolving.
+service = []
+test = ["pytest", "httpx"]
+
+[project.scripts]
+course2skill = "course2skill.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["course2skill*"]
+
+[tool.setuptools.data-files]
+"share/course2skill/schemas" = ["schemas/*.json"]
+"share/course2skill/community/transfer_graph" = ["community/transfer_graph/*.json"]
+"share/course2skill/community/overlays" = ["community/overlays/*.json"]
+"share/course2skill/community/concept_registry" = ["community/concept_registry/*.json"]
+"share/course2skill/eval/datasets" = ["eval/datasets/transfer_diagnostic_pairs.json"]
+"share/course2skill/web" = ["web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

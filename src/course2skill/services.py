@@ -1,0 +1,812 @@
+"""Transport-neutral operations shared by the REST API, the MCP server, and the CLI.
+
+Every function works on public graph data and rater marks only. Learner response
+text never enters this module, and nothing received here is written to disk. A
+diagnostic battery lives in process memory as public IDs, an order, and commitment
+marks, so its protocol record cannot be rewritten by the caller.
+"""
+
+import re
+import secrets
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from functools import lru_cache
+from typing import Literal
+
+from jsonschema import Draft202012Validator, FormatChecker
+from pydantic import Field, StrictBool, ValidationError, model_validator
+
+from .comm_coach import AUTHORIZATION_NOTICE, CORE, coach, load_overlay
+from .drill_engine import OBSERVATIONS, DrillSession
+from .evsi import STATES, Action, Probe, ProbeDesign, select_probe
+from .graph_engine import DATA_ROOT, GraphEngine, read_json
+from .schemas import (
+    Context, DiagnosticBatteryOrder, PublicConceptHandoff, RandomizedAssignment, StrictModel, Text,
+    TransferResponseEvent,
+)
+from .transfer_models import PFA, battery_schedule, observed_battery_gap
+
+OVERLAY_PATH = DATA_ROOT / "community/overlays/intl_us_recruiting.json"
+HANDOFF_SCHEMA = read_json(DATA_ROOT / "schemas/public_concept_handoff.schema.json")
+_HANDOFF_CONTRACT = Draft202012Validator(HANDOFF_SCHEMA, format_checker=FormatChecker())
+
+ROLE_RELEVANCE_NOTE = ("Role relevance shows where a skill is used. It does not estimate hiring "
+                       "outcomes, and employment readiness is not assessed.")
+RESPONSE_HANDLING = ("Written responses stay with the learner. Send only the committed contexts "
+                     "and a rater's marks.")
+RATING_SCALE = "0 = absent or incorrect, 1 = partly supported, 2 = all elements supported"
+COACH_TITLES = {
+    "technical_interview": "Technical Interview Follow-Up",
+    "stakeholder": "Decision-First Stakeholder Explanation",
+    "workplace": "Workplace Standup and PR Review",
+}
+PROBE_CONTEXT = {Probe.NEAR.value: "N", Probe.FAR.value: "F"}
+PROSPECTIVE = "prospective_frozen_battery"
+RETROSPECTIVE = "caller_supplied_retrospective"
+BATTERY_CAPACITY = 2048
+ROSTER_CAPACITY = 256
+CASE_CAPACITY = 65536
+CASE_HANDLE = re.compile(r"case_[0-9a-f]{12}")
+
+
+@lru_cache(maxsize=1)
+def engine() -> GraphEngine:
+    return GraphEngine()
+
+
+# ---------------------------------------------------------------- request contracts
+
+class ExposureHistory(StrictModel):
+    """What the learner has already been shown, reported at the moment of a commitment."""
+    assumption_delta_cards: list[Text] = Field(
+        default_factory=list, max_length=256,
+        description="Skill family edge IDs whose assumption-delta cards were opened.")
+    near_items: list[Text] = Field(
+        default_factory=list, max_length=256,
+        description="Public pair IDs, or case IDs from any battery, whose Near item was shown "
+                    "earlier. A case ID this server can no longer match counts against every "
+                    "Far commitment.")
+    feedback_guides: list[Text] = Field(
+        default_factory=list, max_length=256,
+        description="Public pair IDs, or case IDs from any battery, whose rater guide or "
+                    "feedback was shown earlier.")
+    near_history_truncated: StrictBool = Field(
+        default=False,
+        description="True when client storage pruned an earlier unmatched Near handle.")
+    feedback_history_truncated: StrictBool = Field(
+        default=False,
+        description="True when client storage pruned an earlier unmatched feedback-guide handle.")
+
+
+class RosterRequest(StrictModel):
+    roster_size: int = Field(ge=2, le=100000, description="Learners to counterbalance.")
+
+
+class BatteryStart(StrictModel):
+    pair_ids: list[Text] | None = Field(
+        default=None, min_length=1, max_length=256,
+        description="Public pair IDs to freeze, for an administrator who already holds them. "
+                    "Defaults to every case.")
+    skill_families: list[Text] | None = Field(
+        default=None, min_length=1, max_length=256,
+        description="Skill family edge IDs whose cases to freeze, in place of pair_ids.")
+    roster_id: Text | None = Field(
+        default=None, description="Server roster for a randomized counterbalanced order.")
+    roster_index: int | None = Field(
+        default=None, ge=0, description="This learner's slot in that roster.")
+
+    @model_validator(mode="after")
+    def one_selection_and_roster_slot(self):
+        if self.pair_ids is not None and self.skill_families is not None:
+            raise ValueError("Select cases by pair_ids or by skill_families, not both")
+        if (self.roster_id is None) != (self.roster_index is None):
+            raise ValueError("Send roster_id and roster_index together")
+        return self
+
+
+class BatteryCommit(StrictModel):
+    battery_id: Text
+    position: int = Field(ge=0, description="Position of the item being committed.")
+    exposure_history: ExposureHistory = Field(default_factory=ExposureHistory)
+
+
+class DrillProgress(StrictModel):
+    battery_id: Text = Field(description="Server-issued battery whose current step is wanted.")
+
+
+class DrillEvaluation(StrictModel):
+    battery_id: Text = Field(description="Server-issued battery with every item committed.")
+    pair_id: Text = Field(
+        description="This battery's case ID, or the public pair ID, whose Far case is scored.")
+    observations: list[Text] | None = Field(
+        default=None, max_length=64, description="Checklist behaviors a rater saw in the Far response.")
+    ratings: dict[str, int] | None = Field(
+        default=None, description=f"One rating per rubric dimension. {RATING_SCALE}.")
+
+    @model_validator(mode="after")
+    def one_scoring_route(self):
+        if (self.observations is None) == (self.ratings is None):
+            raise ValueError("Send either a rater's checked observations or ratings")
+        return self
+
+
+class FarProbeRequest(StrictModel):
+    """One tool, four steps: start, read the current step, commit, or score."""
+    battery_id: Text | None = Field(
+        default=None, description="Omit to start a new battery. The reply carries its ID.")
+    pair_ids: list[Text] | None = Field(
+        default=None, min_length=1, max_length=256,
+        description="Public pair IDs to freeze when starting. Defaults to every case.")
+    skill_families: list[Text] | None = Field(
+        default=None, min_length=1, max_length=256,
+        description="Skill family edge IDs whose cases to freeze when starting, in place of "
+                    "pair_ids.")
+    commit_position: int | None = Field(
+        default=None, ge=0, description="Record the learner's commitment to the current item.")
+    exposure_history: ExposureHistory | None = Field(
+        default=None, description="Sent with a commitment: what the learner had already seen.")
+    pair_id: Text | None = Field(default=None, description="Case to score once the battery is complete.")
+    observations: list[Text] | None = Field(default=None, max_length=64)
+    ratings: dict[str, int] | None = Field(default=None, description=RATING_SCALE)
+
+
+class PairMarks(StrictModel):
+    far_correct: bool
+    near_correct: bool
+
+
+class GapRequest(StrictModel):
+    battery_id: Text | None = Field(
+        default=None, description="Server-issued battery. Its frozen pairs, order, and weights apply.")
+    marks: dict[str, PairMarks] | None = Field(
+        default=None, description="With battery_id: a rater's marks keyed by that battery's "
+                                  "case IDs or by public pair IDs.")
+    events: list[TransferResponseEvent] | None = Field(
+        default=None, min_length=2,
+        description="Without battery_id: one learner's complete battery in chronological order. "
+                    f"The result is labeled {RETROSPECTIVE}.")
+    order: DiagnosticBatteryOrder | None = Field(
+        default=None, description="Retrospective route only. Declared order of the events.")
+    pair_weights: dict[str, float] | None = Field(
+        default=None, description="Retrospective route only. Weights summing to one. Defaults to equal.")
+
+    @model_validator(mode="after")
+    def one_route(self):
+        frozen = self.battery_id is not None or self.marks is not None
+        supplied = (self.events is not None or self.order is not None
+                    or self.pair_weights is not None)
+        if frozen and supplied:
+            raise ValueError("A frozen battery supplies its own pairs, order, and weights. "
+                             "Send battery_id with marks, or events alone")
+        if frozen and (self.battery_id is None or self.marks is None):
+            raise ValueError("Send battery_id together with marks")
+        if not frozen and self.events is None:
+            raise ValueError("Send battery_id with marks, or events for a retrospective calculation")
+        return self
+
+
+class StateValues(StrictModel):
+    concept_gap: float
+    transfer_gap: float
+    external_gap: float
+
+    def ordered(self) -> tuple[float, ...]:
+        return tuple(getattr(self, state) for state in STATES)
+
+
+class ProbeSpec(StrictModel):
+    probe: Literal[tuple(p.value for p in Probe)]
+    pass_given_state: StateValues = Field(
+        description="Probability of an unaided pass under each latent gap.")
+    cost: float = Field(description="Cost of the probe in the same units as the losses.")
+
+
+class EVSIRequest(StrictModel):
+    belief: StateValues = Field(description="Prior over the three latent gaps, summing to one.")
+    losses: dict[Literal[tuple(a.value for a in Action)], StateValues] = Field(
+        description="Loss of choosing each terminal action under each latent gap.")
+    probes: list[ProbeSpec] = Field(description="Candidate pre-feedback Near and Far probes.")
+    edge_id: str | None = Field(
+        default=None, description="Skill family whose evidenced external prerequisites apply.")
+
+
+class CoachRequest(StrictModel):
+    template: Literal[tuple(CORE)]
+    directness: Literal["direct", "gentle"] = "direct"
+    formality: Literal["formal", "conversational"] = "conversational"
+    overlay_enabled: bool = Field(
+        default=False, description="Attach the optional international recruiting overlay.")
+
+
+class CourseQuery(StrictModel):
+    label: Text = Field(description="Course code, coarse topic, or canonical concept ID.")
+
+
+class DeltaQuery(StrictModel):
+    query: str | None = Field(
+        default=None, description="Course code, topic, concept ID, edge ID, or industry skill ID. "
+                                  "Omit to list every skill family.")
+
+
+# ---------------------------------------------------------------- transfer graph
+
+def _family(edge) -> dict:
+    data = edge.model_dump()
+    # Pair IDs name their method and their family. Published here they would label every
+    # diagnostic case before its Far commitment, so only the count leaves the server.
+    data["diagnostic_case_count"] = len(data.pop("diagnostic_pair_ids"))
+    data["concept_id"] = edge.course_concept.id
+    data["role_relevance"] = data.pop("target_roles")
+    data["external_skill_gaps"] = list(edge.industry_skill.external_prerequisites)
+    data["employment_readiness"] = "unassessed"
+    return data
+
+
+def graph() -> dict:
+    eng = engine()
+    return {"sources": [g.model_dump(exclude={"skill_families"}) for g in eng.graphs],
+            "structure": ["course_concept", "industry_skill", "role_relevance"],
+            "role_relevance_note": ROLE_RELEVANCE_NOTE,
+            "skill_families": [_family(edge) for edge in eng.edges.values()]}
+
+
+def map_course(label: str) -> dict:
+    eng = engine()
+    return {"query": label, "role_relevance_note": ROLE_RELEVANCE_NOTE,
+            "matches": [{**_family(eng.edges[match["edge_id"]]),
+                         **{k: v for k, v in match.items() if k != "diagnostic_pair_ids"}}
+                        for match in eng.map_course(label)]}
+
+
+def lookup_assumption_deltas(query: str | None = None) -> dict:
+    eng = engine()
+    if query is None or not query.strip():
+        edges = list(eng.edges.values())
+    else:
+        wanted = {match["edge_id"] for match in eng.map_course(query)}
+        edges = [edge for edge in eng.edges.values() if edge.edge_id in wanted
+                 or query.strip() in (edge.edge_id, edge.industry_skill.id)]
+    return {"query": query, "matches": [{
+        "edge_id": edge.edge_id, "concept_id": edge.course_concept.id,
+        "industry_skill_id": edge.industry_skill.id, "transfer_type": edge.transfer_type,
+        "status": edge.status,
+        "assumption_delta": [delta.model_dump() for delta in edge.assumption_delta],
+        "external_skill_gaps": list(edge.industry_skill.external_prerequisites),
+        "evidence": [record.model_dump() for record in edge.evidence]} for edge in edges]}
+
+
+# ---------------------------------------------------------------- diagnostic battery
+
+def _order_view(order: DiagnosticBatteryOrder) -> dict:
+    return {"design": order.design, "order": order.order, "first_context": order.first_context}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@dataclass
+class _Roster:
+    size: int
+    seed: int
+    started: set[int] = field(default_factory=set)
+
+
+@dataclass
+class _Battery:
+    battery_id: str
+    learner_id: str
+    pair_ids: tuple[str, ...]
+    weights: dict[str, float]
+    order: DiagnosticBatteryOrder
+    frozen_at: str
+    session: DrillSession
+    schedule: list[tuple[str, Context]]
+    # Pair ID to the random case ID minted for this battery alone. Pair IDs name their
+    # method, so only these handles are shown until every item is committed.
+    cases: dict[str, str]
+    commitments: list[dict] = field(default_factory=list)
+
+    def pair(self, identifier: str) -> str:
+        """Resolve one of this battery's case IDs or a public pair ID. Nothing is echoed."""
+        for pair_id, case in self.cases.items():
+            if case == identifier:
+                return pair_id
+        if identifier not in engine().pairs:
+            raise ValueError("Unknown public diagnostic case")
+        return identifier
+
+
+class BatteryStore:
+    """Server-owned protocol records, held in this process only.
+
+    A record holds public IDs, the frozen order and weights, and one entry per
+    commitment. The oldest records are dropped once capacity is reached. Case IDs
+    are kept apart from their batteries so that a later battery can still match
+    an exposure reported under an earlier battery's handle.
+    """
+
+    def __init__(self, capacity: int = BATTERY_CAPACITY, roster_capacity: int = ROSTER_CAPACITY,
+                 case_capacity: int = CASE_CAPACITY):
+        self.lock = threading.RLock()
+        self.capacity, self.roster_capacity = capacity, roster_capacity
+        self.case_capacity = case_capacity
+        self.batteries: OrderedDict[str, _Battery] = OrderedDict()
+        self.rosters: OrderedDict[str, _Roster] = OrderedDict()
+        self.cases: OrderedDict[str, str] = OrderedDict()
+
+    def mint_cases(self, pair_ids) -> dict[str, str]:
+        """One fresh random handle per pair. No function of a pair ID enters a handle."""
+        minted = {}
+        for pair_id in pair_ids:
+            case = f"case_{secrets.token_hex(6)}"
+            while case in self.cases:
+                case = f"case_{secrets.token_hex(6)}"
+            self.keep(self.cases, case, pair_id, self.case_capacity)
+            minted[pair_id] = case
+        return minted
+
+    def keep(self, table: OrderedDict, key: str, record, capacity: int) -> None:
+        table[key] = record
+        while len(table) > capacity:
+            table.popitem(last=False)
+
+    def battery(self, battery_id: str) -> _Battery:
+        record = self.batteries.get(battery_id)
+        if record is None:
+            raise ValueError("Unknown or expired battery")
+        return record
+
+
+_STORE = BatteryStore()
+
+
+def diagnostic_pairs() -> dict:
+    """Administration catalog: counts only. No case ID, prompt, concept, or family."""
+    count = len(engine().pairs)
+    return {
+        "case_count": count, "items_per_case": 2, "total_items": 2 * count,
+        "case_ids": "minted_at_random_for_each_battery",
+        "case_order": "drawn_at_random_for_each_battery",
+        "order": {**_order_view(DiagnosticBatteryOrder()),
+                  "rule": "Every uncued Far case is administered before any Near item. "
+                          "Near-first requires a slot in a server-drawn counterbalanced roster."},
+        "prompt_release": "one_item_per_recorded_commitment",
+        "label_release": "after_full_battery",
+        "feedback_release": "after_full_battery",
+        "start": "POST /api/battery/start"}
+
+
+def battery_roster(request: RosterRequest) -> dict:
+    """Draw a counterbalanced allocation on the server. The seed never leaves it."""
+    roster_id = "roster_" + secrets.token_urlsafe(12)
+    with _STORE.lock:
+        _STORE.keep(_STORE.rosters, roster_id, _Roster(request.roster_size, secrets.randbits(62)),
+                    _STORE.roster_capacity)
+    return {"roster_id": roster_id, "roster_size": request.roster_size,
+            "design": "randomized_counterbalanced",
+            "allocation": "The server drew this allocation when the roster was created. Each "
+                          "roster index starts one battery, and its arm is disclosed at that start."}
+
+
+def _selected_pairs(request: BatteryStart) -> list[str]:
+    eng = engine()
+    if request.pair_ids is not None:
+        if not set(request.pair_ids) <= set(eng.pairs):
+            raise ValueError("Unknown public diagnostic case")
+        return list(request.pair_ids)
+    if request.skill_families is not None:
+        families = set(request.skill_families)
+        if not families <= set(eng.edges):
+            raise ValueError("Unknown skill family")
+        return [pair_id for pair_id, pair in eng.pairs.items() if pair["skill_family"] in families]
+    return list(eng.pairs)
+
+
+def battery_start(request: BatteryStart) -> dict:
+    """Freeze pairs, equal weights, and order, then release the first prompt only.
+
+    The server draws the case order and mints the case IDs afresh for each battery,
+    so neither a position nor a handle identifies a pair, concept, or skill family.
+    """
+    eng = engine()
+    drawn = _selected_pairs(request)
+    secrets.SystemRandom().shuffle(drawn)
+    pair_ids = tuple(drawn)
+    battery_id = "battery_" + secrets.token_urlsafe(16)
+    with _STORE.lock:
+        roster = None
+        order, learner_id = DiagnosticBatteryOrder(), battery_id
+        if request.roster_id is not None:
+            roster = _STORE.rosters.get(request.roster_id)
+            if roster is None or request.roster_index >= roster.size:
+                raise ValueError("Unknown roster or roster index")
+            if request.roster_index in roster.started:
+                raise ValueError("This roster index already started its battery")
+            learner_id = f"{request.roster_id}:{request.roster_index}"
+            assignment = RandomizedAssignment(learner_id=learner_id, roster_size=roster.size,
+                                              roster_index=request.roster_index, seed=roster.seed)
+            order = DiagnosticBatteryOrder(design="randomized_counterbalanced",
+                                           order=assignment.assigned_order, assignment=assignment)
+        schedule = battery_schedule(pair_ids, order)
+        battery = _Battery(
+            battery_id=battery_id, learner_id=learner_id, pair_ids=pair_ids,
+            weights=dict.fromkeys(pair_ids, 1 / len(pair_ids)), order=order, frozen_at=_now(),
+            session=DrillSession(eng, pair_ids, order), schedule=schedule,
+            cases=_STORE.mint_cases(pair_ids))
+        if roster is not None:
+            roster.started.add(request.roster_index)
+        _STORE.keep(_STORE.batteries, battery_id, battery, _STORE.capacity)
+        return _battery_view(battery)
+
+
+def _seen(identifiers: list[str]) -> tuple[set[str], bool]:
+    """Pairs named by a reported history, and whether a case ID could not be matched.
+
+    Call with the store lock held. A well-formed case ID with no record here came from a
+    battery this process no longer holds, so the pair it stood for cannot be ruled out.
+    """
+    pairs, unmatched = set(), False
+    for identifier in identifiers:
+        if identifier in engine().pairs:
+            pairs.add(identifier)
+        elif CASE_HANDLE.fullmatch(identifier) is None:
+            raise ValueError("Exposure history must name public diagnostic cases")
+        elif identifier in _STORE.cases:
+            pairs.add(_STORE.cases[identifier])
+        else:
+            unmatched = True
+    return pairs, unmatched
+
+
+def _exposure(commitment: dict) -> dict:
+    sources = commitment["exposure_sources"]
+    return {"classification": "prior_exposure_recorded" if sources else "no_exposure_recorded",
+            "sources": list(sources), "classified_at": "far_commitment"}
+
+
+def _battery_view(battery: _Battery) -> dict:
+    """The current step. Labels and guides appear only once every item is committed."""
+    eng = engine()
+    base = {"battery_id": battery.battery_id, "protocol_status": PROSPECTIVE,
+            "frozen_at": battery.frozen_at,
+            "pair_ids": [battery.cases[pair_id] for pair_id in battery.pair_ids],
+            "weights": {battery.cases[pair_id]: w for pair_id, w in battery.weights.items()},
+            "order": _order_view(battery.order), "total_items": len(battery.schedule),
+            "committed_items": len(battery.commitments), "feedback_release": "after_full_battery"}
+    item = battery.session.prompt()
+    if item is not None:
+        pair_id, _ = battery.schedule[item["position"]]
+        return {"stage": "administer", **base,
+                "item": {**item, "case_id": battery.cases[pair_id]},
+                "response_handling": RESPONSE_HANDLING}
+    far = {c["pair_id"]: c for c in battery.commitments if c["context"] == "F"}
+    return {"stage": "rate", **base, "rating_scale": RATING_SCALE, "cases": [{
+        "case_id": battery.cases[pair_id], "pair_id": pair_id,
+        "skill_family": eng.pairs[pair_id]["skill_family"],
+        "concept_id": eng.pairs[pair_id]["concept_id"],
+        "items": {"F": eng.pairs[pair_id]["far_item_uncued"]["item_id"],
+                  "N": eng.pairs[pair_id]["near_item"]["item_id"]},
+        "far_exposure": _exposure(far[pair_id]),
+        "assessor_guide": battery.session.assessor_guide(pair_id),
+        "observation_checklist": ({dim: list(labels) for dim, labels in OBSERVATIONS[pair_id].items()}
+                                  if pair_id in OBSERVATIONS else None)}
+        for pair_id in battery.pair_ids]}
+
+
+def battery_commit(request: BatteryCommit) -> dict:
+    """Record one commitment, then release the next item or the rater's guides.
+
+    A Far commitment is classified against the exposure history as of this call:
+    a matching assumption-delta card, Near item, or feedback guide seen earlier
+    marks that observation as exposed for good. So does an earlier Near item or
+    guide reported under a case ID that can no longer be matched to a pair.
+    """
+    eng = engine()
+    history = request.exposure_history
+    if not set(history.assumption_delta_cards) <= set(eng.edges):
+        raise ValueError("Exposure history must name public skill families")
+    with _STORE.lock:
+        seen_near, unmatched_near = _seen(history.near_items)
+        seen_guides, unmatched_guides = _seen(history.feedback_guides)
+        unmatched_near = unmatched_near or history.near_history_truncated
+        unmatched_guides = unmatched_guides or history.feedback_history_truncated
+        battery = _STORE.battery(request.battery_id)
+        item = battery.session.prompt()
+        if item is None or item["position"] != request.position:
+            raise ValueError("Commit the currently administered item exactly once")
+        pair_id, context = battery.schedule[request.position]
+        commitment = {"position": request.position, "pair_id": pair_id, "context": context,
+                      "committed_at": _now()}
+        if context == "F":
+            released = {c["pair_id"] for c in battery.commitments if c["context"] == "N"}
+            commitment["exposure_sources"] = [name for name, seen in (
+                ("assumption_delta_card",
+                 eng.pairs[pair_id]["skill_family"] in history.assumption_delta_cards),
+                ("near_item", pair_id in seen_near or pair_id in released),
+                ("feedback_guide", pair_id in seen_guides),
+                ("unidentified_near_item", unmatched_near),
+                ("unidentified_feedback_guide", unmatched_guides)) if seen]
+        battery.session.commit(request.position)
+        battery.commitments.append(commitment)
+        return _battery_view(battery)
+
+
+def drill_next(request: DrillProgress) -> dict:
+    """The battery's current step, read from the server record. Nothing advances."""
+    with _STORE.lock:
+        return _battery_view(_STORE.battery(request.battery_id))
+
+
+def drill_evaluate(request: DrillEvaluation) -> dict:
+    """Score one uncued Far case on four independent dimensions after the full battery."""
+    with _STORE.lock:
+        battery = _STORE.battery(request.battery_id)
+        pair_id = battery.pair(request.pair_id)
+        if request.ratings is not None:
+            feedback = battery.session.feedback(pair_id, request.ratings)
+        else:
+            battery.session.assessor_guide(pair_id)  # Reject early or unscheduled feedback first.
+            if pair_id not in OBSERVATIONS:
+                raise ValueError("This case has no observation checklist. Send ratings instead")
+            feedback = battery.session.score_observations(pair_id, request.observations)
+        return {"stage": "feedback", "battery_id": battery.battery_id, "protocol_status": PROSPECTIVE,
+                "pair_id": pair_id, "case_id": battery.cases[pair_id], "context": "F",
+                "order": _order_view(battery.order), "rating_scale": RATING_SCALE, **feedback}
+
+
+def far_transfer_probe(request: FarProbeRequest) -> dict:
+    """Start a battery, read its current step, record a commitment, or score a case."""
+    marks = request.observations is not None or request.ratings is not None
+    if request.battery_id is None:
+        if marks or request.commit_position is not None or request.pair_id is not None \
+                or request.exposure_history is not None:
+            raise ValueError("Start a battery first. Its battery_id binds every later step")
+        return battery_start(BatteryStart(pair_ids=request.pair_ids,
+                                          skill_families=request.skill_families))
+    if request.pair_ids is not None or request.skill_families is not None:
+        raise ValueError("The cases of a battery are frozen when it starts")
+    if request.commit_position is not None:
+        if marks or request.pair_id is not None:
+            raise ValueError("Commit an item or score a case, one step per call")
+        return battery_commit(BatteryCommit(
+            battery_id=request.battery_id, position=request.commit_position,
+            exposure_history=request.exposure_history or ExposureHistory()))
+    if request.exposure_history is not None:
+        raise ValueError("Exposure history accompanies a commitment")
+    if request.pair_id is not None or marks:
+        if request.pair_id is None:
+            raise ValueError("Name the case to score")
+        return drill_evaluate(DrillEvaluation(
+            battery_id=request.battery_id, pair_id=request.pair_id,
+            observations=request.observations, ratings=request.ratings))
+    return drill_next(DrillProgress(battery_id=request.battery_id))
+
+
+# ---------------------------------------------------------------- Near/Far measurement
+
+def _pfa_report(events: list[TransferResponseEvent]) -> dict:
+    # Separate Near and Far states. A Far-only replay must reproduce every Far prediction.
+    model, far_only = PFA(), PFA()
+    trajectory = []
+    for event in events:
+        prediction = model.observe(event)
+        if event.context == "F" and far_only.observe(event) != prediction:
+            raise ArithmeticError("Far prediction depended on Near history")
+        trajectory.append({"sequence": event.sequence, "pair_id": event.pair_id,
+                           "context": event.context, "p_correct_before_response": prediction})
+    forecast = {}
+    for event in events:
+        upcoming = event.model_copy(update={"sequence": events[-1].sequence + 1})
+        forecast.setdefault(event.concept_id, {})[event.context] = model.predict(upcoming)
+    return {"model": "context_specific_pfa", "parameters": "uncalibrated_defaults",
+            "far_initialized_from_near": False, "context_isolation_check": "passed",
+            "pre_response_predictions": trajectory, "next_response": forecast}
+
+
+def _gap_report(events, order: DiagnosticBatteryOrder, weights: dict[str, float]) -> dict:
+    gap = observed_battery_gap(events, order, weights)
+    return {**gap, "label": "Observed Battery Gap",
+            "calibration": "Item difficulties are uncalibrated. Read Delta_transfer as an observed "
+                           "battery gap alongside both absolute scores, never as a readiness estimate.",
+            "pfa": _pfa_report(events)}
+
+
+def _frozen_gap(battery_id: str, marks: dict[str, PairMarks]) -> dict:
+    """Score a server-administered battery. Pairs, order, and weights come from its record."""
+    eng = engine()
+    with _STORE.lock:
+        battery = _STORE.battery(battery_id)
+        if battery.session.prompt() is not None:
+            raise ValueError("Complete this diagnostic battery before computing its gap")
+        resolved = {battery.pair(key): value for key, value in marks.items()}
+        if len(resolved) != len(marks) or set(resolved) != set(battery.pair_ids):
+            raise ValueError("Send one pair of marks for each case frozen in this battery")
+        commitments = [dict(c) for c in battery.commitments]
+        order, weights, learner_id = battery.order, dict(battery.weights), battery.learner_id
+        frozen_at, pair_ids = battery.frozen_at, list(battery.pair_ids)
+
+    events = []
+    for commitment in commitments:
+        pair, context = eng.pairs[commitment["pair_id"]], commitment["context"]
+        mark = resolved[commitment["pair_id"]]
+        events.append(TransferResponseEvent(
+            learner_id=learner_id, battery_id=battery_id, sequence=commitment["position"],
+            pair_id=commitment["pair_id"], concept_id=pair["concept_id"],
+            item_id=pair["far_item_uncued" if context == "F" else "near_item"]["item_id"],
+            context=context, correct=mark.far_correct if context == "F" else mark.near_correct))
+    far = [{"pair_id": c["pair_id"], "position": c["position"], "committed_at": c["committed_at"],
+            **_exposure(c)} for c in commitments if c["context"] == "F"]
+    exposed = sum(1 for entry in far if entry["sources"])
+    return {**_gap_report(events, order, weights), "protocol_status": PROSPECTIVE,
+            "battery": {"battery_id": battery_id, "frozen_at": frozen_at, "pair_ids": pair_ids,
+                        "pair_weights": weights, "weights_rule": "equal, frozen before the first prompt"},
+            "order_control": {**_order_view(order), "check": "passed", "prospective": True,
+                              "rule": "The server froze the pairs, weights, and order before the "
+                                      "first prompt and released one item per recorded commitment."},
+            "far_observations": far,
+            "far_exposure": {
+                "classification": "prior_exposure_recorded" if exposed else "no_exposure_recorded",
+                "far_score_label": "cued_practice" if exposed else "uncued",
+                "exposed_observations": exposed, "far_observations": len(far),
+                "basis": "Views reported with each Far commitment, plus the server's own record "
+                         "of Near items released earlier in this battery. An earlier view the "
+                         "server cannot match to a case counts as exposure."}}
+
+
+def _retrospective_gap(request: GapRequest) -> dict:
+    """Arithmetic on caller-supplied events. Nothing about their administration is verified."""
+    eng = engine()
+    events = request.events
+    for event in events:
+        pair = eng.pairs.get(event.pair_id)
+        key = "far_item_uncued" if event.context == "F" else "near_item"
+        if (pair is None or pair["concept_id"] != event.concept_id
+                or pair[key]["item_id"] != event.item_id):
+            raise ValueError("Events must reference public diagnostic pairs and their matched items")
+    order = request.order or DiagnosticBatteryOrder()
+    pairs = list(dict.fromkeys(event.pair_id for event in events))
+    weights = request.pair_weights or dict.fromkeys(pairs, 1 / len(pairs))
+    return {**_gap_report(events, order, weights), "protocol_status": RETROSPECTIVE,
+            "order_control": {**_order_view(order), "check": "not_verified", "prospective": False,
+                              "rule": "The submitted sequence matches the declared order. The server "
+                                      "did not administer this battery, so its order, pair "
+                                      "selection, and weights are caller-supplied."},
+            "far_exposure": {"classification": "not_recorded", "far_score_label": "exposure_unknown",
+                             "basis": "No server-recorded commitments exist for these events."}}
+
+
+def transfer_gap(request: GapRequest) -> dict:
+    if request.battery_id is not None:
+        return _frozen_gap(request.battery_id, request.marks)
+    return _retrospective_gap(request)
+
+
+# ---------------------------------------------------------------- EVSI
+
+def evsi_select(request: EVSIRequest) -> dict:
+    edge = None
+    if request.edge_id is not None:
+        edge = engine().edges.get(request.edge_id)
+        if edge is None:
+            raise ValueError("Unknown skill family")
+    losses = {Action(name): values.ordered() for name, values in request.losses.items()}
+    belief = request.belief.ordered()
+    result = select_probe(belief, losses, [
+        ProbeDesign(Probe(spec.probe), spec.pass_given_state.ordered(), spec.cost)
+        for spec in request.probes], edge=edge)
+
+    acquire = result["decision_type"] == "probe"
+    ranked = sorted(result["probes"].items(), key=lambda kv: kv[1]["net_evsi"], reverse=True)
+    probes = [{"rank": rank, "probe": name, "context": PROBE_CONTEXT[name], **estimate,
+               "selected": acquire and result["decision"] == name}
+              for rank, (name, estimate) in enumerate(ranked, start=1)]
+    actions = []
+    for action, costs in losses.items():
+        eligible = action != Action.RESOURCE or bool(result["external_prerequisites"])
+        actions.append({
+            "action": action.value, "eligible": eligible,
+            "expected_loss": sum(p * c for p, c in zip(belief, costs)) if eligible else None,
+            "lowest_loss_now": action.value == result["current_terminal_action"],
+            "selected": not acquire and result["decision"] == action.value})
+    return {**result, "states": list(STATES), "information_probes": probes,
+            "terminal_actions": actions,
+            "resource_effectiveness": "not_measured",
+            "note": "Probes acquire information before feedback. Terminal actions end the "
+                    "decision and are never ranked as probes."}
+
+
+# ---------------------------------------------------------------- communication
+
+def comm_coach(request: CoachRequest) -> dict:
+    practice = coach(request.template, directness=request.directness,
+                     formality=request.formality, overlay_enabled=request.overlay_enabled)
+    return {"template": request.template, "title": COACH_TITLES[request.template], **practice,
+            "assessment_scope": "Feedback covers structure, evidence, and clarity. Accent and "
+                                "native-ness are never graded.",
+            "legal_notice": AUTHORIZATION_NOTICE if request.overlay_enabled else None}
+
+
+def coach_templates() -> dict:
+    return {"templates": [{"template": key, "title": COACH_TITLES[key], "task": CORE[key][0]}
+                          for key in CORE],
+            "directness": ["direct", "gentle"], "formality": ["formal", "conversational"]}
+
+
+def intl_overlay() -> dict:
+    """The community overlay file, with the notice attached to each authorization answer."""
+    raw = read_json(OVERLAY_PATH)
+    rendered = load_overlay(OVERLAY_PATH)
+    return {"schema_version": raw["schema_version"], "overlay_id": raw["overlay_id"],
+            "title": raw["title"], "legal_disclaimer": raw["legal_disclaimer"],
+            "legal_notice": rendered["legal_notice"],
+            "scope": "Communication and planning support only. Technical standards are unchanged.",
+            "recruiting_calendar_radar": rendered["calendar"],
+            "communication_drills": rendered["communication_drills"]}
+
+
+# ---------------------------------------------------------------- public concept handoff
+
+class HandoffRejected(ValueError):
+    """Carries field names and violated rules. Submitted values are never echoed."""
+
+    def __init__(self, rejected_fields: list[str], errors: list[dict]):
+        super().__init__("Public concept handoff rejected")
+        self.detail = {
+            "error": "public_concept_handoff_rejected", "rejected_fields": rejected_fields,
+            "errors": errors, "allowed_fields": list(HANDOFF_SCHEMA["properties"]),
+            "concept_registry": _registry_view(), "stored": False,
+            "message": "Rejected before any processing. Only the public allowlist and registered "
+                       "public concept IDs are accepted, and nothing from this request was kept."}
+
+
+def _registry_view() -> dict:
+    registry = engine().registry
+    return {"registry_id": registry.registry_id, "registry_version": registry.registry_version,
+            "crosswalk_status": registry.crosswalk_status, "concept_count": len(registry.ids)}
+
+
+def _pointer(path) -> str:
+    return "/" + "/".join(str(part) for part in path)
+
+
+def _handoff_rule(error) -> str:
+    """Name the violated rule. The wire schema's ID list is the public concept registry."""
+    path = list(error.absolute_path)
+    if error.validator == "enum" and len(path) == 2 and path[0] == "concept_ids":
+        return "public_concept_registry"
+    return str(error.validator)
+
+
+def import_handoff(payload) -> dict:
+    eng = engine()
+    allowed = HANDOFF_SCHEMA["properties"]
+    rejected = sorted(set(payload) - set(allowed)) if isinstance(payload, dict) else []
+    errors = sorted(({"path": _pointer(e.absolute_path), "rule": _handoff_rule(e)}
+                     for e in _HANDOFF_CONTRACT.iter_errors(payload)),
+                    key=lambda e: (e["path"], e["rule"]))
+    if not errors:
+        # The wire schema lists the registered IDs. The shipped registry stays the authority.
+        registered = set(eng.registry.ids)
+        errors = [{"path": f"/concept_ids/{index}", "rule": "public_concept_registry"}
+                  for index, concept_id in enumerate(payload["concept_ids"])
+                  if concept_id not in registered]
+    handoff = None
+    if not errors:
+        try:
+            handoff = PublicConceptHandoff.model_validate(payload)
+        except ValidationError as exc:
+            errors = [{"path": _pointer(e["loc"]), "rule": e["type"]} for e in exc.errors()]
+    if errors:
+        raise HandoffRejected(rejected, errors)
+
+    mapped = [{"concept_id": concept_id, "edge_ids": eng.concept_edges(concept_id)}
+              for concept_id in handoff.concept_ids]
+    return {"status": "accepted", "stored": False, "handoff": handoff.model_dump(),
+            # Lets a client tell an explicit false from an omitted optional preference.
+            "supplied_fields": [name for name in allowed if name in handoff.model_fields_set],
+            "allowed_fields": list(allowed), "concept_registry": _registry_view(),
+            "concepts": [entry for entry in mapped if entry["edge_ids"]],
+            "unmapped_concept_ids": [e["concept_id"] for e in mapped if not e["edge_ids"]]}

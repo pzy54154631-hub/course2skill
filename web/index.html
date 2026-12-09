@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Course2Skill · Classroom-to-Industry Transfer Lab</title>
+  <meta name="description" content="Explore how coursework transfers to industry skills, measure your observed Near and Far performance, and practice technical communication.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">C2S</span>
+      <div>
+        <h1>Course2Skill</h1>
+        <p>Classroom-to-industry transfer lab for STEM and data science undergraduates</p>
+      </div>
+    </div>
+    <div class="prefs">
+      <label class="switch">
+        <input type="checkbox" id="toggle-bilingual">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>Bilingual terms <span class="muted">EN + 中文</span></span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="toggle-overlay">
+        <span class="switch-track" aria-hidden="true"></span>
+        <span>International recruiting overlay</span>
+      </label>
+      <button type="button" class="btn" id="open-handoff">Import concept handoff</button>
+    </div>
+  </header>
+
+  <nav class="steps" aria-label="Workflow">
+    <a href="#explore" data-view="explore"><span class="step-num">1</span>Explore graph</a>
+    <span class="step-arrow" aria-hidden="true">→</span>
+    <a href="#diagnose" data-view="diagnose"><span class="step-num">2</span>Diagnose transfer gap</a>
+    <span class="step-arrow" aria-hidden="true">→</span>
+    <a href="#practice" data-view="practice"><span class="step-num">3</span>Practice interview and workplace</a>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <div id="offline-banner" class="notice critical" role="alert" hidden>
+      <strong>The local server is not reachable.</strong>
+      Start the server with uvicorn course2skill.api:app and open http://127.0.0.1:8000
+    </div>
+    <div id="banner" class="notice critical" role="alert" hidden></div>
+
+    <!-- 1. Explore -->
+    <section id="view-explore" class="view" aria-labelledby="explore-title">
+      <div class="view-head">
+        <h2 id="explore-title">Explore the transfer graph</h2>
+        <p>Each path links a course concept to an industry skill and the roles where that skill is used. Open a path to see which textbook assumptions break in production and which skills sit outside the coursework.</p>
+      </div>
+      <form id="course-search" class="search" role="search">
+        <label for="course-label">Course code, topic, or concept ID</label>
+        <div class="search-row">
+          <input id="course-label" type="search" placeholder="APPM 2360, hypothesis testing, PCA" autocomplete="off" maxlength="200">
+          <button type="submit" class="btn primary">Map course</button>
+          <button type="button" class="btn" id="course-reset">Show all</button>
+        </div>
+        <p id="search-status" class="muted" aria-live="polite"></p>
+      </form>
+
+      <div class="card graph-card">
+        <div class="graph-head" aria-hidden="true">
+          <span data-term="course_concept">Course concept</span>
+          <span data-term="industry_skill">Industry skill</span>
+          <span data-term="role_relevance">Role relevance</span>
+        </div>
+        <div id="graph" class="graph">
+          <svg id="graph-links" aria-hidden="true"></svg>
+          <div class="graph-col" id="col-concept"></div>
+          <div class="graph-col" id="col-skill"></div>
+          <div class="graph-col" id="col-role"></div>
+        </div>
+        <p class="footnote" id="graph-note"></p>
+      </div>
+
+      <div id="family-detail" class="detail" aria-live="polite"></div>
+    </section>
+
+    <!-- 2. Diagnose -->
+    <section id="view-diagnose" class="view" aria-labelledby="diagnose-title" hidden>
+      <div class="view-head">
+        <h2 id="diagnose-title">Diagnose your transfer gap</h2>
+        <p>Work the applied cases cold, then the matched textbook items. You get both absolute scores and the observed gap between them, with intervals that show how much a short battery can tell you.</p>
+      </div>
+
+      <div class="card" id="drill-card">
+        <div class="card-head">
+          <h3>Uncued far-transfer drill</h3>
+          <span class="badge neutral">Far before Near</span>
+        </div>
+        <div id="drill" class="stack"></div>
+      </div>
+
+      <div class="card" id="gap-card">
+        <div class="card-head">
+          <h3>Near and Far performance</h3>
+          <span class="badge accent" data-term="observed_battery_gap">Observed Battery Gap</span>
+        </div>
+        <div id="gap" class="stack"></div>
+      </div>
+
+      <div class="card" id="evsi-card">
+        <div class="card-head">
+          <h3>Next-step selector</h3>
+          <span class="badge neutral">Expected value of sample information</span>
+        </div>
+        <p class="card-lead">Decide whether one more probe is worth its cost before you commit to an action. Probes gather evidence. Terminal actions end the decision.</p>
+        <div id="evsi" class="stack"></div>
+      </div>
+    </section>
+
+    <!-- 3. Practice -->
+    <section id="view-practice" class="view" aria-labelledby="practice-title" hidden>
+      <div class="view-head">
+        <h2 id="practice-title">Practice interview and workplace communication</h2>
+        <p>Three rehearsal formats for every student. Feedback targets structure, evidence, and clarity. Accent and “native-ness” are never graded.</p>
+      </div>
+      <div class="card">
+        <div id="coach" class="stack"></div>
+      </div>
+      <div class="card overlay-entry" id="overlay-entry" hidden>
+        <div>
+          <h3>International recruiting overlay</h3>
+          <p class="card-lead">Recruiting calendar radar, recruiter Q&amp;A on work authorization, and STAR and outreach templates. It changes communication support only. Technical standards stay the same.</p>
+        </div>
+        <button type="button" class="btn primary" id="open-overlay">Open overlay</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Course2Skill works on public course concepts and public industry cases. It does not accept homework, syllabus text, submissions, grades, or mastery estimates. Role relevance is not an employment forecast.</p>
+  </footer>
+
+  <div id="scrim" class="scrim" hidden></div>
+
+  <aside id="drawer-overlay" class="drawer" role="dialog" aria-modal="true" aria-labelledby="overlay-title" hidden>
+    <div class="drawer-head">
+      <h2 id="overlay-title">International recruiting overlay</h2>
+      <button type="button" class="btn icon" data-close aria-label="Close overlay">✕</button>
+    </div>
+    <div class="drawer-body" id="overlay-body"></div>
+  </aside>
+
+  <aside id="drawer-handoff" class="drawer" role="dialog" aria-modal="true" aria-labelledby="handoff-title" hidden>
+    <div class="drawer-head">
+      <h2 id="handoff-title">Import public concept handoff</h2>
+      <button type="button" class="btn icon" data-close aria-label="Close import">✕</button>
+    </div>
+    <div class="drawer-body">
+      <p>SyllabusGuard can pass along coarse public concept IDs and display preferences. Nothing else crosses over: any other field, and any ID outside the public concept registry, is rejected before processing and nothing is kept.</p>
+      <div id="handoff-allowlist" class="chips" aria-label="Allowed fields"></div>
+      <div class="button-row">
+        <button type="button" class="btn" id="handoff-example-valid">Load allowlisted example</button>
+        <button type="button" class="btn" id="handoff-example-private">Load example with homework, grades, and BKT</button>
+      </div>
+      <label for="handoff-json">Handoff JSON</label>
+      <textarea id="handoff-json" rows="12" spellcheck="false"></textarea>
+      <div class="button-row">
+        <button type="button" class="btn primary" id="handoff-submit">Validate and import</button>
+      </div>
+      <div id="handoff-result" aria-live="polite"></div>
+    </div>
+  </aside>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="app.js" defer></script>
+</body>
+</html>

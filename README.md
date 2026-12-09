@@ -1,0 +1,80 @@
+# Course2Skill
+
+> **Stage 3 of the 3-Repo Open-Source Suite (`TransferFit` → `SyllabusGuard` → `Course2Skill`)**  
+> Classroom-to-Industry Far-Transfer Graph, Assumption-Delta Drills & Technical Communication Lab for US STEM/DS Undergraduates (with Pluggable International Recruiting Overlays).  
+> [中文文档 (README.zh-CN.md)](./README.zh-CN.md) · [Contributing](./CONTRIBUTING.md) · [Roadmap](./ROADMAP.md) · [MIT License](./LICENSE)
+
+## Research Question
+
+*How large is the observed classroom-to-industry far-transfer gap ($\Delta_{\text{transfer}}$) across core undergraduate STEM/DS concepts, and do explicit assumption-delta far-transfer drills improve uncued applied diagnosis beyond time-matched classroom concept review?*
+
+## Key Architectural Properties (60-Second Reviewer Overview)
+
+1. **Barnett & Ceci (2002) Far-Transfer Graph (`graph_engine.py`, `community/transfer_graph/appm_ds_skills.json`)**
+   - Maps `CourseConcept` → `IndustrySkill` → `TargetRole` with explicit 5-tuple **`assumption_delta[]`** (`textbook_assumption`, `production_violation`, `detection_method`, `consequence`, `justified_response`), explicit `external_prerequisites[]` outside standard syllabi, and independent 4-dimension rubrics (`concept_selection`, `assumption_diagnosis`, `method_adaptation`, `verification`).
+   - Distinguishes **role relevance** from **employment readiness**—never emits fabricated `"job_readiness_percent"` or `"employment_probability"` scores.
+   - Pre-seeded with 3 flagship APPM/DS skill families:
+     1. *Hypothesis Testing & Power* → *Online Experimentation Diagnosis* (peeking, SRM, clustered interference);
+     2. *SVD, Conditioning & Projection* → *Stable Estimation & Leakage-Safe Preprocessing* (collinearity, fit-before-split PCA/scaler leakage);
+     3. *Multivariable Gradients & Taylor Error* → *Optimization Stability & Heavy-Tail Diagnostics* (feature scale mismatch, local linearization breakdown).
+2. **Context-Specific Near/Far PFA & Honest Transfer Gap Measurement (`transfer_models.py`)**
+   - Maintains separate Near ($h = N$, classroom) and Far ($h = F$, uncued industry/interview) competency states using strictly prior responses (zero lookahead):
+     $$\operatorname{logit} p_{ij} = \beta_{c,h} + \gamma_{c,h} S_{ic,h} + \rho_{c,h} F_{ic,h} - b_j, \qquad h \in \{N, F\}$$
+   - **Never initializes Far mastery from Near classroom mastery.** Optional BKT enforces $G + S < 1$ at construction.
+   - Enforces **server-owned Far-before-Near** (or prospectively assigned counterbalanced) diagnostic batteries—freezing pair IDs and equal weights before releasing the first prompt, tracking mid-battery exposure dynamically, and always reporting **both absolute Near and Far scores** alongside the observed battery gap $\Delta_{\text{transfer}}$ and 95% intervals (`observed_battery_gap`).
+3. **Constrained EVSI Probe Selector (`evsi.py`)**
+   - Strictly separates **information-gathering probes** (pre-feedback Near concept probe vs Far assumption-delta probe) from **terminal actions** (targeted review, assumption-delta drill, or external prerequisite recommendation)—never fabricating external training effect sizes.
+4. **Universal Communication Coach + Pluggable International Overlay (`comm_coach.py`)**
+   - English-first default serves **all** US STEM/DS undergraduates across 3 core workplace/interview drills: Technical Interview Follow-Up, Decision-First Stakeholder Explanation, and Workplace Standup / PR Disagreement (user-selected directness & formality; never grades accent or "native-ness").
+   - Optional **International Recruiting Overlay** (`community/overlays/intl_us_recruiting.json`) adapts recruiting-calendar radar (Aug–Oct peak window), STAR ownership framing, cold outreach, and conditional DSO-anchored CPT / 12-month OPT + 24-month STEM OPT Q&A with a separate mandatory **non-legal-advice + DSO/ISSS confirmation disclaimer**—modifying support context only, never altering technical competence standards.
+5. **Physical Noninterference & Public Vocabulary Registry (`schemas/public_concept_handoff.schema.json`)**
+   - Optionally imports ONLY registered canonical public `concept_ids[]` and UI/role preferences from the companion **`syllabusguard`** repository (`additionalProperties: false`). Hard-rejects (`HTTP 422`, zero-echo errors) arbitrary unregistered tokens as well as homework prompts, syllabi, student submissions, grades, classroom BKT mastery priors, Big Five traits, GPA, finances, or visa status.
+
+## Reproducible Offline Evaluation Results
+
+### Synthetic Near/Far Transfer Benchmark (`python -m eval.run_transfer_benchmark`)
+Trained on 80 synthetic learners; scored 240 held-out next-response predictions across 40 held-out learners strictly before observing feedback:
+
+| Model | Log-Loss | Brier Score | ECE (10 bins) |
+| :--- | ---: | ---: | ---: |
+| Pooled Single-Context PFA | 0.6808 | 0.2436 | **0.0846** |
+| **Context-Specific Near/Far PFA** | **0.5973** | **0.2044** | 0.0904 |
+
+First-exposure observed battery scores (provenance: `observed_battery_gap`, 95% learner-bootstrap intervals):
+
+| Administration Order | Near Score | Far Score | Observed Gap (Near − Far) |
+| :--- | :---: | :---: | :---: |
+| All learners | 0.700 [0.633, 0.767] | 0.325 [0.233, 0.417] | 0.375 [0.258, 0.483] |
+| `far_first` (uncued) | 0.717 [0.633, 0.800] | 0.283 [0.150, 0.433] | 0.433 [0.250, 0.583] |
+| `near_first` (cued) | 0.683 [0.583, 0.783] | 0.367 [0.250, 0.483] | 0.317 [0.167, 0.467] |
+
+See [eval/reports/transfer_benchmark.md](./eval/reports/transfer_benchmark.md). The randomized trial harness (`python -m eval.run_randomized_eval_design` + `eval/sample_transfer_pilot_schema.csv`) ships with **zero fabricated pilot participants** (power analysis for standardized effect $d = 0.5$, 80% power, 15% attrition recommends 76 randomized learners per arm).
+
+## Zero-API Quickstart
+
+```bash
+# Install editable package with test dependencies (includes FastAPI, Uvicorn, Typer in core deps)
+pip install -e ".[test]"
+
+# 1. Launch FastAPI server + zero-build Web SPA (English-first default, offline ready)
+uvicorn course2skill.api:app --reload
+# Open http://127.0.0.1:8000 to explore the Transfer Graph, Assumption-Delta Cards,
+# server-enforced Far-before-Near diagnostic battery, EVSI probe selector, Communication Coach,
+# optional International Overlay, and strict SyllabusGuard Public Concept Handoff import.
+
+# 2. Run CLI or Stdio JSON-RPC 2.0 MCP Server
+course2skill --help
+python -m course2skill.mcp_server
+
+# 3. Verify all 7 test modules & reproducible evaluations
+pytest -q
+python -m eval.run_transfer_benchmark
+python -m eval.run_randomized_eval_design
+```
+
+## Model Card & Limitations
+
+- **Intended Use:** Helping STEM/DS undergraduates identify and practice assumption violations separating textbook problems from production data science, ML engineering, and quantitative analytics.
+- **Not an Employment Predictor or Legal Advisor:** Role mappings reflect documented skill relevance, never job-offer probabilities. Any CPT/OPT communication template in the optional International Overlay is educational only—always confirm immigration eligibility with your campus DSO/ISSS and official USCIS guidance.
+- **Observed Battery Gap vs Anchored Latent Scale:** Until item difficulties $b_j$ are calibrated on an empirical anchored study, $\Delta_{\text{transfer}}$ is strictly reported as an `observed_battery_gap`. Viewing a skill family's Assumption-Delta cards, Near prompts, or rater guide before committing a Far response dynamically classifies that observation as cued rather than uncued.
+- **Synthetic Benchmark Scope:** Current PFA benchmark curves validate estimator separation on synthetic trajectories with a planted cueing effect; real-world intervention efficacy awaits prospective randomized enrollment using `eval/run_randomized_eval_design.py`.

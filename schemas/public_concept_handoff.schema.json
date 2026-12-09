@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://course2skill.local/schemas/public_concept_handoff.schema.json",
+  "title": "Public Concept Handoff Schema (SyllabusGuard -> Course2Skill)",
+  "description": "Strict allowlist enforcing physical noninterference. Accepts ONLY coarse canonical concept IDs and user presentation/role preferences. Rejects homework text, syllabi, grades, classroom BKT mastery priors, personality traits, GPA, budget, and visa records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "created_at",
+    "concept_ids",
+    "ui_language",
+    "bilingual_mode"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1.0.0" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "concept_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9_]+$",
+        "enum": [
+          "bayes_theorem",
+          "bias_variance",
+          "central_limit_theorem",
+          "chain_rule_multivariable",
+          "confidence_interval",
+          "eigenvalues_pca",
+          "epsilon_delta",
+          "gradients_taylor_approximation",
+          "hypothesis_testing_power",
+          "linear_independence",
+          "mle",
+          "multicollinearity",
+          "office_hours_etiquette",
+          "orthogonality_projection",
+          "p_value",
+          "phase_plane_stability",
+          "rank_nullity",
+          "svd_conditioning_projection",
+          "taylor_remainder"
+        ]
+      }
+    },
+    "ui_language": { "type": "string", "enum": ["en-US", "zh-CN"] },
+    "bilingual_mode": { "type": "string", "enum": ["en_only", "en_with_zh_glossary", "bilingual_bridge"] },
+    "target_roles": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["data_scientist", "ml_engineer", "quant_analyst", "software_engineer", "research_assistant", "undecided"]
+      }
+    },
+    "international_overlay_enabled": { "type": "boolean" }
+  }
+}

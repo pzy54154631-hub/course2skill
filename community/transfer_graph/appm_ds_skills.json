@@ -1,0 +1,125 @@
+{
+  "schema_version": "1.0.0",
+  "taxonomy_reference": "Barnett & Ceci (2002) Near/Far Transfer Framework",
+  "disclaimer": "Curriculum-to-skill transfer edges encode testable domain mappings and assumption deltas between standard US undergraduate STEM/DS coursework and industry practice. Role relevance does not imply guaranteed employment readiness.",
+  "skill_families": [
+    {
+      "edge_id": "stat_testing_to_ab_experimentation",
+      "transfer_type": "far",
+      "status": "proposed",
+      "course_concept": {
+        "id": "hypothesis_testing_power",
+        "canonical_courses": ["STAT 3100", "STAT 3400", "Intro Mathematical Statistics"],
+        "topic": "Hypothesis Testing, p-values, Type I/II Error & Statistical Power"
+      },
+      "industry_skill": {
+        "id": "online_experimentation_diagnosis",
+        "observable_task": "Diagnose invalid online A/B test readouts and distinguish inference invalidity from underpowered experiments.",
+        "external_prerequisites": ["SQL aggregation / event logging basics", "Experiment randomization unit verification"],
+        "rubric_dimensions": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+      },
+      "target_roles": [
+        { "role_family": "Data Scientist", "seniority": "Intern / New Grad", "domain": "Product & Experimentation" }
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": "Fixed sample size n determined before looking at data (single fixed-horizon test).",
+          "production_violation": "Continuous peeking at daily p-value dashboards and stopping as soon as p < 0.05.",
+          "detection_method": "Inspect stopping logs, sequential p-value trajectories, and pre-registered horizon vs actual stop date.",
+          "consequence": "Severe Type I error inflation (false-positive rate far above nominal alpha = 0.05).",
+          "justified_response": "Enforce fixed-horizon power calculation, or switch to valid sequential testing (e.g., alpha-spending / mSPRT)."
+        },
+        {
+          "textbook_assumption": "Observations are i.i.d. across units and treatment/control assignment matches target 50/50 ratio.",
+          "production_violation": "Sample Ratio Mismatch (SRM) from logging/bot bugs, or clustered/network-interfering user sessions.",
+          "detection_method": "Run chi-square goodness-of-fit test on assignment counts (SRM check); check unit-of-randomization vs unit-of-analysis.",
+          "consequence": "Biased treatment effect estimates and underestimated standard errors.",
+          "justified_response": "Halt readout on SRM to debug instrumentation; apply cluster-robust standard errors or user-level aggregation."
+        }
+      ],
+      "evidence": [
+        {
+          "source_uri": "https://www.microsoft.com/en-us/research/articles/alerting-in-microsofts-experimentation-platform-exp/",
+          "note": "Industry reference on SRM and trustworthiness diagnostics in online controlled experiments."
+        }
+      ]
+    },
+    {
+      "edge_id": "linalg_svd_to_stable_ml_preprocessing",
+      "transfer_type": "far",
+      "status": "proposed",
+      "course_concept": {
+        "id": "svd_conditioning_projection",
+        "canonical_courses": ["APPM 2360", "Linear Algebra", "STAT 3400"],
+        "topic": "SVD, Matrix Conditioning, Multicollinearity & Orthogonal Projection / PCA"
+      },
+      "industry_skill": {
+        "id": "stable_estimation_and_leakage_safe_preprocessing",
+        "observable_task": "Diagnose ill-conditioned feature matrices, justify regularization, and eliminate train/test preprocessing leakage in ML pipelines.",
+        "external_prerequisites": ["scikit-learn Pipeline / cross-validation workflow"],
+        "rubric_dimensions": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+      },
+      "target_roles": [
+        { "role_family": "Data Scientist", "seniority": "Intern / New Grad", "domain": "Modeling & Analytics" },
+        { "role_family": "Machine Learning Engineer", "seniority": "Intern / New Grad", "domain": "Applied ML" }
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": "Full-column-rank design matrix X with well-separated singular values so (X^T X)^(-1) is well-behaved.",
+          "production_violation": "Near-collinear engineered features, one-hot dummy traps, and noisy sensors creating huge condition numbers.",
+          "detection_method": "Inspect singular value spectrum / condition number kappa(X) and Variance Inflation Factor (VIF).",
+          "consequence": "Exploding coefficient variance, flipped signs across small data perturbations, and unstable inference.",
+          "justified_response": "Apply Ridge (L2) / Lasso (L1) regularization, drop redundant encodings, or project onto top stable singular directions."
+        },
+        {
+          "textbook_assumption": "PCA / standardization is computed once on a static, standalone matrix X.",
+          "production_violation": "Fitting StandardScaler or PCA on the entire dataset prior to train/validation split.",
+          "detection_method": "Audit preprocessing pipeline fit() vs transform() boundaries across cross-validation folds.",
+          "consequence": "Test-distribution leakage producing overly optimistic validation metrics that fail in deployment.",
+          "justified_response": "Encapsulate scaling and PCA strictly inside training folds (fit on train, transform only on validation/test)."
+        }
+      ],
+      "evidence": [
+        {
+          "source_uri": "https://scikit-learn.org/stable/common_pitfalls.html#data-leakage",
+          "note": "Standard ML engineering reference on preprocessing data leakage and cross-validation isolation."
+        }
+      ]
+    },
+    {
+      "edge_id": "calc_gradients_to_optimization_diagnostics",
+      "transfer_type": "far",
+      "status": "proposed",
+      "course_concept": {
+        "id": "gradients_taylor_approximation",
+        "canonical_courses": ["APPM 1350", "APPM 1360", "APPM 2350", "Multivariable Calculus"],
+        "topic": "Multivariable Chain Rule, Gradients, Local Quadratic Approximation & Taylor Error Bounds"
+      },
+      "industry_skill": {
+        "id": "optimization_stability_and_tail_risk_diagnostics",
+        "observable_task": "Diagnose training divergence, poorly scaled gradients, and invalid local linear/quadratic approximations under heavy-tailed or non-smooth losses.",
+        "external_prerequisites": ["PyTorch / NumPy numerical debugging basics"],
+        "rubric_dimensions": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+      },
+      "target_roles": [
+        { "role_family": "Machine Learning Engineer", "seniority": "Intern / New Grad", "domain": "Optimization & Training" },
+        { "role_family": "Quantitative Analyst", "seniority": "Intern / New Grad", "domain": "Risk & Pricing Modeling" }
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": "Exact noiseless gradients on globally smooth, well-conditioned functions with bounded higher derivatives.",
+          "production_violation": "High-variance mini-batch stochastic gradients, wildly mismatched feature scales, or non-smooth kinks/heavy tails.",
+          "detection_method": "Track gradient norm histograms, loss curvature/oscillation across learning rates, and empirical residual tail plots.",
+          "consequence": "Oscillation/divergence of gradient descent or severe underestimation of extreme risk under naive local Taylor (delta-gamma) bounds.",
+          "justified_response": "Verify smoothness/boundedness before applying Taylor error bounds; normalize feature scales, apply gradient clipping, learning-rate warmup, or stress-test with non-local simulation."
+        }
+      ],
+      "evidence": [
+        {
+          "source_uri": "https://pdf.retrievalpractice.org/transfer/Barnett_Ceci_2002.pdf",
+          "note": "Barnett & Ceci (2002) transfer taxonomy motivating explicit context/representation shift diagnostics."
+        }
+      ]
+    }
+  ]
+}

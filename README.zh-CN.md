@@ -1,0 +1,57 @@
+# Course2Skill（课堂到工业界远迁移图谱与实战沟通实验台）
+
+> **「1 Org · 3 仓」开源套件第三阶段（`TransferFit` → `SyllabusGuard` → `Course2Skill`）**  
+> 面向全体美本 STEM / 数据科学本科生的课堂→工业界远迁移图谱、假设破坏（Assumption-Delta）诊断演练与技术沟通实验台（内置可插拔国际生求职 Overlay）。  
+> [English README](./README.md) · [贡献指南](./CONTRIBUTING.md) · [路线图](./ROADMAP.md) · [MIT 协议](./LICENSE)
+
+## 核心研究问题
+
+*美本 STEM/DS 核心概念从课堂到工业界的观测远迁移鸿沟（$\Delta_{\text{transfer}}$）有多大？显式针对“教科书假设 → 生产环境破坏”的远迁移演练，能否在无提示实战诊断上显著优于等时长的课堂概念复习？*
+
+## 60 秒核心架构特性
+
+1. **Barnett & Ceci (2002) 远迁移图谱（`graph_engine.py`）**
+   - 构建 `CourseConcept → IndustrySkill → TargetRole` 可检验图谱，每条边必须携带完整的 5 元组 **`assumption_delta[]`**（教科书假设、生产违背、检测手段、统计/工程后果、合理应对），显式暴露课外前置技能缺口（`external_prerequisites[]`），并采用独立四维评分量表（`concept_selection`、`assumption_diagnosis`、`method_adaptation`、`verification`）。
+   - 预置 3 组核心 APPM/DS 远迁移技能族：假设检验/功效 → 在线 A/B 实验诊断（Peeking/SRM/聚类干扰）；SVD/条件数/投影 → 稳定估计与防数据泄漏预处理；多元梯度/泰勒余项 → 优化稳定性与重尾风险诊断。
+   - **绝不输出编造的“78% 求职就绪度”或录用概率**。
+2. **上下文分离 Near/Far PFA 与诚实迁移鸿沟度量（`transfer_models.py`）**
+   - 严格分离课堂近迁移（$N$）与无提示实战远迁移（$F$）状态，**绝不使用课堂掌握度 $N$ 初始化工业界远迁移掌握度 $F$**；可选 BKT 在构造期强制检验 $G + S < 1$。
+   - 采用**服务端托管的 Far-before-Near 诊断会话**：首题下发前冻结题目集合与等权权重，按步提交后才揭示配对近迁移题干与评分指南，并动态追踪测验中途的卡片暴露；始终同时报告绝对 Near、绝对 Far、观测迁移差 $\Delta_{\text{transfer}}$ 与置信区间（`observed_battery_gap`）。
+3. **EVSI 瓶颈探针选择器（`evsi.py`）**
+   - 严格区分**信息获取探针**（Near 概念探针 vs Far 假设破坏探针）与**终端干预动作**（概念复习、假设破坏演练或课外前置技能推荐），绝不编造外部课程的训练增益。
+4. **通用职场沟通教练 + 可插拔国际生求职 Overlay（`comm_coach.py`）**
+   - 默认全英文通用核心覆盖 3 类高频场景：技术面试追问、结论先行的非技术干系人沟通、Standup / PR 礼貌技术分歧（支持直率度与正式度调节，绝不评判口音或“母语感”）。
+   - 可选 **International Recruiting Overlay**（`community/overlays/intl_us_recruiting.json`）提供 8–10 月美企秋招提前雷达、高语境转 STAR 个人影响力表达、Coffee Chat 模板以及附带独立**非法律建议 + DSO/ISSS 核实声明**的条件式 CPT / 12 个月 OPT + 24 个月 STEM OPT 沟通演练，且绝不改变技术能力评审标准。
+5. **物理非干扰导入白名单与规范词表（`schemas/public_concept_handoff.schema.json`）**
+   - 仅接受来自配套 **`syllabusguard`** 仓库且在版本化公共概念注册表内的 `concept_ids[]` 与 UI/岗位偏好（`additionalProperties: false`）；任意未注册标识符以及作业原文、大纲条款、提交记录、成绩、课堂 BKT 掌握度、人格特质、GPA、预算或签证信息一律返回 `HTTP 422`（零敏感值回显）。
+
+## 可复现离线评测结果
+
+- **合成 Near/Far 迁移基准**（`python -m eval.run_transfer_benchmark`，80 名训练 + 40 名留出合成学习者 240 次先预测后更新）：
+  - `Pooled Single-Context PFA`：Log-Loss `0.6808` / Brier `0.2436`
+  - **`Context-Specific Near/Far PFA`**：Log-Loss **`0.5973`** / Brier **`0.2044`**
+  - 首次施测观测得分（`observed_battery_gap`，95% 学习者 Bootstrap CI）：Near `0.700 [0.633, 0.767]`，Far `0.325 [0.233, 0.417]`，观测鸿沟 `0.375 [0.258, 0.483]`；其中 `far_first` 组鸿沟 `0.433`，`near_first` 组因提示效应缩窄至 `0.317`。
+- **随机对照试验功效与分析框架**（`python -m eval.run_randomized_eval_design`）：效应量 $d = 0.5$、80% 检验力、15% 脱落率下建议每组随机 76 人；真实试点 CSV 保持空表头，**零伪造真实学生数据**。
+
+## 零 API 密钥快速启动
+
+```bash
+pip install -e ".[test]"
+uvicorn course2skill.api:app --reload
+# 浏览器打开 http://127.0.0.1:8000 体验迁移图谱、假设破坏卡片、服务端 Far-before-Near 诊断、EVSI、沟通教练与国际生 Overlay
+
+# CLI 与 Stdio MCP Server
+course2skill --help
+python -m course2skill.mcp_server
+
+# 运行全部 7 个测试集与离线评测
+pytest -q
+python -m eval.run_transfer_benchmark
+python -m eval.run_randomized_eval_design
+```
+
+## Model Card 与边界声明
+
+- 本仓库用于本科 STEM/DS 远迁移教学与面试沟通练习，**不预测录用概率，也不构成移民或法律建议**；任何 CPT/OPT 相关表述均须先向本校 DSO/ISSS 与 USCIS 官方指南确认。
+- 在完成跨题项锚定标定前，$\Delta_{\text{transfer}}$ 严格标注为 `observed_battery_gap`；若学生在提交远迁移作答前（含测验中途或重复施测）打开了对应技能族的 Assumption-Delta 卡片或评分指南，系统会动态标记该观测为“已提示练习”而非无提示基线测量。
+- **合成基准边界**：当前 PFA 对比曲线与顺序效应仅在含预设提示效应的合成轨迹上验证估计量分离，真实干预效果需通过 `eval/run_randomized_eval_design.py` 开展前瞻性随机对照试验检验。

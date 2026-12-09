@@ -1,0 +1,205 @@
+"""Validated public contracts. Response histories belong to Course2Skill alone."""
+
+from functools import lru_cache
+from random import Random
+from typing import Annotated, Literal, get_args
+
+from jsonschema import FormatChecker
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .evidence import EvidenceRecord
+
+Context = Literal["N", "F"]
+OrderTag = Literal["far_first", "near_first"]
+RubricDimension = Literal["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+RUBRIC_DIMENSIONS = get_args(RubricDimension)
+ConceptID = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
+Role = Literal["data_scientist", "ml_engineer", "quant_analyst", "software_engineer",
+               "research_assistant", "undecided"]
+Text = Annotated[str, Field(min_length=1)]
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class AssumptionDelta(StrictModel):
+    textbook_assumption: Text
+    production_violation: Text
+    detection_method: Text
+    consequence: Text
+    justified_response: Text
+
+
+class CourseConcept(StrictModel):
+    id: Text
+    canonical_courses: list[Text] = Field(min_length=1)
+    topic: Text
+
+
+class IndustrySkill(StrictModel):
+    id: Text
+    observable_task: Text
+    external_prerequisites: list[Text]
+    rubric_dimensions: list[RubricDimension]
+
+    @field_validator("rubric_dimensions")
+    @classmethod
+    def complete_rubric(cls, values):
+        if sorted(values) != sorted(RUBRIC_DIMENSIONS):
+            raise ValueError("Each of the four rubric dimensions must appear exactly once")
+        return values
+
+
+class TargetRole(StrictModel):
+    role_family: Text
+    seniority: Text
+    domain: Text
+
+
+class SkillFamilyEdge(StrictModel):
+    edge_id: Text
+    transfer_type: Literal["near", "far"]
+    status: Literal["proposed", "expert_reviewed", "empirically_tested"]
+    course_concept: CourseConcept
+    industry_skill: IndustrySkill
+    target_roles: list[TargetRole] = Field(min_length=1)
+    assumption_delta: list[AssumptionDelta] = Field(min_length=1)
+    evidence: list[EvidenceRecord] = Field(min_length=1)
+    diagnostic_pair_ids: list[Text] = Field(default_factory=list)
+
+
+class TransferGraph(StrictModel):
+    schema_version: Text
+    taxonomy_reference: Text
+    disclaimer: Text
+    skill_families: list[SkillFamilyEdge] = Field(min_length=1)
+
+
+class RegisteredConcept(StrictModel):
+    id: ConceptID
+    source: Literal["course2skill_transfer_graph", "syllabusguard_glossary"]
+    source_catalog: Text
+    skill_families: list[Text]
+    rationale: Text
+
+    @field_validator("skill_families")
+    @classmethod
+    def distinct_families(cls, values):
+        if len(set(values)) != len(values):
+            raise ValueError("List each skill family once")
+        return values
+
+
+class PublicConceptRegistry(StrictModel):
+    """Versioned list of every concept ID a handoff may carry, with its skill families."""
+    schema_version: Literal["1.0.0"]
+    registry_id: Text
+    registry_version: str = Field(pattern=r"^\d+\.\d+\.\d+$")
+    description: Text
+    crosswalk_status: Literal["proposed", "maintainer_reviewed"]
+    crosswalk_note: Text
+    concepts: list[RegisteredConcept] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def distinct_ids(self):
+        if len({concept.id for concept in self.concepts}) != len(self.concepts):
+            raise ValueError("Register each public concept ID once")
+        return self
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return tuple(concept.id for concept in self.concepts)
+
+    def skill_families(self, concept_id: str) -> list[str] | None:
+        """Crosswalked edges of a registered concept. None marks an unregistered ID."""
+        for concept in self.concepts:
+            if concept.id == concept_id:
+                return list(concept.skill_families)
+        return None
+
+
+class PublicConceptHandoff(StrictModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+    schema_version: Literal["1.0.0"]
+    created_at: str = Field(json_schema_extra={"format": "date-time"})
+    concept_ids: list[ConceptID]
+    ui_language: Literal["en-US", "zh-CN"]
+    bilingual_mode: Literal["en_only", "en_with_zh_glossary", "bilingual_bridge"]
+    target_roles: list[Role] = Field(default_factory=list)
+    international_overlay_enabled: bool = False
+
+    @field_validator("created_at")
+    @classmethod
+    def rfc3339_timestamp(cls, value):
+        if not FormatChecker().conforms(value, "date-time"):
+            raise ValueError("Expected an RFC 3339 date-time with offset")
+        return value
+
+    @field_validator("concept_ids")
+    @classmethod
+    def registered_public_concepts(cls, values):
+        # Imported here because the registry loader itself depends on this module.
+        from .graph_engine import public_concept_registry
+
+        if not set(values) <= set(public_concept_registry().ids):
+            raise ValueError("Expected concept IDs from the public concept registry")
+        return values
+
+
+@lru_cache(maxsize=16)
+def _randomized_orders(size: int, seed: int) -> tuple[OrderTag, ...]:
+    """Assign a locked, sorted roster evenly to both sequences."""
+    shuffled = list(range(size))
+    rng = Random(seed)
+    rng.shuffle(shuffled)
+    start = rng.randrange(2)
+    orders = ["far_first"] * size
+    for i, index in enumerate(shuffled):
+        orders[index] = ("far_first", "near_first")[(i + start) % 2]
+    return tuple(orders)
+
+
+class RandomizedAssignment(StrictModel):
+    model_config = ConfigDict(frozen=True)
+    learner_id: Text
+    roster_size: int = Field(ge=2, le=100000)
+    roster_index: int = Field(ge=0)
+    seed: int
+
+    @property
+    def assigned_order(self) -> OrderTag:
+        if self.roster_index >= self.roster_size:
+            raise ValueError("Learner index outside the prospective roster")
+        return _randomized_orders(self.roster_size, self.seed)[self.roster_index]
+
+
+class DiagnosticBatteryOrder(StrictModel):
+    model_config = ConfigDict(frozen=True)
+    design: Literal["far_before_near", "randomized_counterbalanced"] = "far_before_near"
+    order: OrderTag = "far_first"
+    assignment: RandomizedAssignment | None = None
+
+    @model_validator(mode="after")
+    def valid_arm(self):
+        if self.design == "randomized_counterbalanced":
+            if self.assignment is None or self.assignment.assigned_order != self.order:
+                raise ValueError("Expected the learner's prospective randomized allocation")
+        elif self.order != "far_first" or self.assignment is not None:
+            raise ValueError("Near-first requires prospective randomized counterbalancing")
+        return self
+
+    @property
+    def first_context(self) -> Context:
+        return "F" if self.order == "far_first" else "N"
+
+
+class TransferResponseEvent(StrictModel):
+    learner_id: Text
+    battery_id: Text
+    sequence: int = Field(ge=0)
+    pair_id: Text
+    concept_id: ConceptID
+    item_id: Text
+    context: Context
+    correct: bool

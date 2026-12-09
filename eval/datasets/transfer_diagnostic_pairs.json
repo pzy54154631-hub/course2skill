@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0.0",
+  "design_notes": "Matched Near-Transfer (textbook/classroom) vs Uncued Far-Transfer (messy industry/interview) diagnostic pairs across the 3 flagship APPM/DS skill families. Administer Far tasks BEFORE Near tasks (or randomized order) so textbook phrasing does not cue the method. Never initialize Far mastery from Near mastery.",
+  "pairs": [
+    {
+      "pair_id": "pair_ab_peeking_01",
+      "skill_family": "stat_testing_to_ab_experimentation",
+      "concept_id": "hypothesis_testing_power",
+      "near_item": {
+        "item_id": "near_ht_01",
+        "prompt_en": "A two-sided z-test is conducted at significance level alpha = 0.05 with fixed sample size n = 400. If the null hypothesis H_0 is true, what is the probability of obtaining p < 0.05, and how should we phrase our decision if p = 0.08?",
+        "key_points": ["Probability is alpha = 0.05", "Fail to reject H_0 (never 'accept H_0')", "p-value is P(data as extreme or more | H_0), not P(H_0 is true)"]
+      },
+      "far_item_uncued": {
+        "item_id": "far_ab_01",
+        "prompt_en": "A product team runs a 14-day checkout experiment. On Day 4, the dashboard shows p = 0.031 with a +2.1% lift, and the PM says 'We already reached 95% confidence—let's ship today and save 10 days!' Meanwhile, assignment logs show 52.4% of users landed in Treatment instead of 50%. What two statistical issues must you flag before shipping, and what is your decision-first recommendation?",
+        "rubric": {
+          "concept_selection": "Identifies sequential peeking (Type I error inflation) AND Sample Ratio Mismatch (SRM).",
+          "assumption_diagnosis": "Explains violation of fixed-horizon test assumption and randomization balance assumption.",
+          "method_adaptation": "Recommends chi-square SRM instrumentation audit before trusting any p-value, plus pre-committed horizon or valid sequential test.",
+          "verification": "Leads with 'Do not ship yet', checks logging pipeline / randomization unit, verifies power before restarting."
+        }
+      }
+    },
+    {
+      "pair_id": "pair_svd_leakage_01",
+      "skill_family": "linalg_svd_to_stable_ml_preprocessing",
+      "concept_id": "svd_conditioning_projection",
+      "near_item": {
+        "item_id": "near_la_01",
+        "prompt_en": "Suppose two columns of a design matrix X are nearly linearly dependent so the smallest singular value sigma_min(X) is close to zero. What happens to the OLS normal-equation estimator beta_hat = (X^T X)^(-1) X^T y and its variance?",
+        "key_points": ["X^T X becomes ill-conditioned with large condition number", "Inverse amplifies noise by 1/sigma_min^2", "Coefficient variance / standard errors explode"]
+      },
+      "far_item_uncued": {
+        "item_id": "far_ml_01",
+        "prompt_en": "A teammate built a credit-risk pipeline: they standardized all features and ran PCA on the full dataset, then split 80/20 into train/test and trained unregularized logistic regression including both total_spend_usd and total_spend_cny. Cross-validation AUC is 0.94, coefficients flip sign across random seeds, and live test AUC drops to 0.71. Diagnose both root causes and propose exact fixes.",
+        "rubric": {
+          "concept_selection": "Identifies train/test preprocessing leakage (global scaling/PCA) AND exact/near collinearity in features.",
+          "assumption_diagnosis": "Explains test-distribution leakage into PCA/scaler statistics and singular/ill-conditioned design matrix from collinear currency features.",
+          "method_adaptation": "Wraps StandardScaler/PCA inside CV training folds (Pipeline) and removes duplicate collinear feature / adds L2 Ridge regularization.",
+          "verification": "Re-evaluates out-of-fold validation AUC, checks VIF / condition number, verifies coefficient stability across bootstrap resamples."
+        }
+      }
+    },
+    {
+      "pair_id": "pair_grad_tail_01",
+      "skill_family": "calc_gradients_to_optimization_diagnostics",
+      "concept_id": "gradients_taylor_approximation",
+      "near_item": {
+        "item_id": "near_calc_01",
+        "prompt_en": "State the Lagrange error bound for a first-order Taylor approximation of f(x) near x = a, and identify what condition on f''(x) is required for the linear approximation to remain accurate over an interval [a - h, a + h].",
+        "key_points": ["|R_1(x)| <= (M / 2) |x - a|^2 where M = max |f''(c)|", "Requires f twice differentiable with bounded second derivative (curvature) on the interval"]
+      },
+      "far_item_uncued": {
+        "item_id": "far_opt_01",
+        "prompt_en": "An intern trains a neural regressor with MSE loss where one feature is annual_revenue ($10^7 scale) and another is click_rate (0.01 scale), using raw SGD with fixed learning rate 0.05; training loss explodes to NaN after 40 steps. Separately, a risk desk uses a first-order linear sensitivity approximation to bound 1-day portfolio loss during a market crash. Explain the shared mathematical breakdown and how to fix each.",
+        "rubric": {
+          "concept_selection": "Connects ill-conditioned Hessian/curvature (feature scale mismatch -> huge gradient steps) and local linear Taylor breakdown under large shocks/high curvature.",
+          "assumption_diagnosis": "Explains why fixed step size exceeds 2/L smoothness limit under unscaled features and why local linearization fails outside small neighborhoods or under heavy tails.",
+          "method_adaptation": "Standardizes features / uses adaptive optimizer + gradient clipping + LR warmup; replaces local linear risk bound with non-local stress simulation / CVaR.",
+          "verification": "Logs gradient norms and loss vs learning-rate sweep; validates tail losses via out-of-sample stress backtesting."
+        }
+      }
+    }
+  ]
+}

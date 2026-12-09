@@ -1,0 +1,118 @@
+"""Command line entry points: map-course, drill, evaluate-gap, serve, mcp."""
+
+import json
+import sys
+from pathlib import Path
+
+import click
+import typer
+
+from . import services
+from .schemas import RUBRIC_DIMENSIONS
+
+app = typer.Typer(add_completion=False, no_args_is_help=True,
+                  help="Classroom-to-industry transfer diagnostics over public data.")
+
+
+@app.callback()
+def _console():
+    # Legacy consoles cannot encode every character in the public prompts.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+
+def _emit(data) -> None:
+    typer.echo(json.dumps(data, indent=2))
+
+
+def _fail(exc: Exception):
+    typer.echo(f"Error: {exc}", err=True)
+    raise typer.Exit(code=2)
+
+
+@app.command("map-course")
+def map_course(label: str = typer.Argument(..., help="Course code, coarse topic, or concept ID.")):
+    """Map a course to industry skills, assumption deltas, and external prerequisites."""
+    _emit(services.map_course(label))
+
+
+@app.command()
+def drill(
+    pair_id: list[str] = typer.Option(
+        None, "--pair-id", help="Public diagnostic pair. Repeat to build a battery. "
+                                "Default: every pair."),
+):
+    """Administer uncued Far cases before Near items, then score a four-dimension rubric."""
+    try:
+        step = services.battery_start(services.BatteryStart(pair_ids=list(pair_id) or None))
+    except ValueError as exc:
+        _fail(exc)
+    battery_id = step["battery_id"]
+    typer.echo("Work each item out on your own. Nothing you write is collected here.")
+    while step["stage"] == "administer":
+        item = step["item"]
+        kind = "Applied case" if item["context"] == "F" else "Textbook item"
+        typer.echo(f"\nItem {item['position'] + 1} of {step['total_items']} · {kind}\n{item['prompt']}")
+        typer.prompt("Press Enter to commit your response", default="", show_default=False,
+                     prompt_suffix=" ")
+        step = services.battery_commit(services.BatteryCommit(
+            battery_id=battery_id, position=item["position"]))
+
+    typer.echo(f"\nBattery complete. Rate each applied case ({step['rating_scale']}).")
+    for case in step["cases"]:
+        typer.echo(f"\nCase {case['pair_id']}")
+        marks: dict = {"observations": []} if case["observation_checklist"] else {"ratings": {}}
+        for dimension in RUBRIC_DIMENSIONS:
+            typer.echo(f"  {dimension}: {case['assessor_guide'][dimension]}")
+            if case["observation_checklist"]:
+                marks["observations"] += [
+                    label for label in case["observation_checklist"][dimension]
+                    if typer.confirm(f"    Observed: {label.replace('_', ' ')}?", default=False)]
+            else:
+                marks["ratings"][dimension] = typer.prompt("    Rating", type=click.IntRange(0, 2))
+        feedback = services.drill_evaluate(services.DrillEvaluation(
+            battery_id=battery_id, pair_id=case["pair_id"], **marks))
+        typer.echo("  Rubric (each dimension scored independently):")
+        for dimension, entry in feedback["dimensions"].items():
+            typer.echo(f"    {dimension}: {entry['score']}/2. Follow-up: {entry['follow_up']}")
+        typer.echo("  Textbook key points: " + "; ".join(feedback["near_key_points"]))
+
+
+@app.command("evaluate-gap")
+def evaluate_gap(
+    path: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True,
+                                help="JSON file with events and optional order and pair_weights."),
+):
+    """Report absolute Near and Far scores with the observed battery gap and intervals.
+
+    A file of events is a retrospective calculation: the result is labeled
+    caller_supplied_retrospective and its order control is unverified.
+    """
+    try:
+        request = services.GapRequest.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        result = services.transfer_gap(request)
+    except ValueError as exc:
+        _fail(exc)
+    _emit(result)
+
+
+@app.command()
+def serve(host: str = typer.Option("127.0.0.1", help="Interface to bind."),
+          port: int = typer.Option(8000, help="Port to bind.")):
+    """Start the REST API and web client."""
+    import uvicorn
+
+    uvicorn.run("course2skill.api:app", host=host, port=port)
+
+
+@app.command()
+def mcp():
+    """Start the MCP server on stdin and stdout."""
+    from .mcp_server import main
+
+    main()
+
+
+if __name__ == "__main__":
+    app()
