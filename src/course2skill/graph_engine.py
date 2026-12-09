@@ -38,10 +38,27 @@ def public_concept_registry() -> PublicConceptRegistry:
     return load_registry()
 
 
+# Course titles are topical entry points into the public registry.
+COURSE_CONCEPTS_ZH = {
+    "线性代数": ("linear_independence", "orthogonality_projection"),
+    "概率论与数理统计": ("bayes_theorem", "p_value", "mle"),
+    "概率论": ("bayes_theorem",),
+    "数理统计": ("p_value", "mle"),
+    "高等数学": ("gradients_taylor_approximation",),
+    "回归分析": ("multicollinearity",),
+    "计量经济学": ("multicollinearity", "p_value"),
+    "机器学习": ("eigenvalues_pca", "bias_variance", "gradients_taylor_approximation"),
+    "时间序列": ("bias_variance",),
+    "算法": ("gradients_taylor_approximation",),
+    # Lookup and aggregation are supporting topics in the event-log workflow.
+    "数据结构": ("hypothesis_testing_power",),
+}
+
+
 def _label(value: str) -> str:
     # Match complete words and normalize course codes such as APPM-2360.
     words = re.sub(r"([a-z])(?=\d)", r"\1 ", value.casefold())
-    return " ".join(re.findall(r"[a-z0-9]+", words))
+    return " ".join(re.findall(r"[a-z0-9]+|[\u3400-\u9fff]+", words))
 
 
 class GraphEngine:
@@ -98,17 +115,21 @@ class GraphEngine:
     def map_course(self, label: str) -> list[dict]:
         """Match a coarse topic, course code, or concept ID. Return all relevant edges."""
         query = _label(label)
-        if not query:
+        topics = COURSE_CONCEPTS_ZH.get(label.strip(), ())
+        if not query and not topics:
             return []
         # A registered public concept ID also resolves through the reviewed crosswalk.
         crosswalk = self.registry.skill_families(label.strip()) or ()
+        related = {edge for topic in topics for edge in self.registry.skill_families(topic) or ()}
         matches = []
         for edge in self.edges.values():
             concept = edge.course_concept
             names = {_label(s) for s in [concept.id, *concept.canonical_courses]}
             if (query in names or f" {query} " in f" {_label(concept.topic)} "
-                    or edge.edge_id in crosswalk):
+                    or edge.edge_id in crosswalk or edge.edge_id in related):
                 matches.append({
+                    **({"mapping_scope": "related_implementation_practice"}
+                       if label.strip() in {"数据结构", "算法"} else {}),
                     "edge_id": edge.edge_id, "concept_id": concept.id,
                     "industry_skill": edge.industry_skill.model_dump(),
                     "role_relevance": [r.model_dump() for r in edge.target_roles],

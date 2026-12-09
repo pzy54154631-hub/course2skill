@@ -1,11 +1,12 @@
 """Validated public contracts. Response histories belong to Course2Skill alone."""
 
+import re
 from functools import lru_cache
 from random import Random
 from typing import Annotated, Literal, get_args
 
 from jsonschema import FormatChecker
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .evidence import EvidenceRecord
 
@@ -21,6 +22,52 @@ Text = Annotated[str, Field(min_length=1)]
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+def _practice_text(value: str) -> str:
+    # The free-text channel is for fresh public-case practice. Reject marked classroom
+    # artifacts here, including in conversation history, before any provider call.
+    if re.search(r"\b(?:graded homework|homework[ _](?:prompt|solution|text)|assignment[ _](?:solution|text)|"
+                 r"syllabus[ _](?:attachment|text)|(?:classroom[ _])?bkt[ _](?:mastery|prior)|"
+                 r"(?:homework|syllabus|grades?|gpa)\s*[:=])|"
+                 r"(?:已批改作业|作业(?:原文|题目|答案)|课程大纲附件|课堂掌握度先验)|"
+                 r"(?:作业|成绩|绩点|教学大纲|课程大纲|BKT掌握度)\s*[:：=]", value, re.I):
+        raise ValueError("Submit only your own new practice response to the public scenario")
+    return value
+
+
+PracticeText = Annotated[str, Field(min_length=1, max_length=4000, pattern=r"\S"), AfterValidator(_practice_text)]
+BilingualMode = Literal["en_only", "en_with_zh_glossary", "bilingual_bridge"]
+
+
+class PracticeTurn(StrictModel):
+    role: Literal["user", "assistant"]
+    content: PracticeText
+
+
+class DebriefRequest(StrictModel):
+    family_id: Text
+    user_diagnosis: PracticeText
+    battery_id: Text | None = None
+    scored_case_handle: Text | None = None
+    active_unscored_families: list[Text] = Field(default_factory=list, max_length=256)
+    cued_practice: bool = False
+    ui_language: Literal["zh-CN", "en-US"] = "en-US"
+    bilingual_mode: BilingualMode = "en_only"
+    history: list[PracticeTurn] = Field(default_factory=list, max_length=12)
+
+
+class RoleplayRequest(StrictModel):
+    scenario_id: Literal["metric_definition_discrepancy", "logging_schema_migration",
+                         "batch_feature_backfill", "cpt_opt_timeline", "cn_metric_discrepancy",
+                         "cn_project_depth_defense", "cn_backfill_sla_tradeoff", "cn_internship_timeline"]
+    persona: Literal["staff_ds", "hiring_manager", "product_manager"]
+    user_message: PracticeText
+    directness: Literal["direct", "gentle"] = "direct"
+    formality: Literal["formal", "conversational"] = "conversational"
+    ui_language: Literal["zh-CN", "en-US"] = "en-US"
+    international_overlay: bool = False
+    history: list[PracticeTurn] = Field(default_factory=list, max_length=12)
 
 
 class AssumptionDelta(StrictModel):

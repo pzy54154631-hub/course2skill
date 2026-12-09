@@ -7,3 +7,4 @@ pytest-cache-files-*/
 .venv/
 .DS_Store
 Thumbs.db
+training/runs/

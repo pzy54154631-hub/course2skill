@@ -489,3 +489,41 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
 }
+.agent-status::before {
+  content: "";
+  display: inline-block;
+  width: .55rem;
+  height: .55rem;
+  border-radius: 50%;
+  background: var(--text-2);
+}
+.agent-status.online::before { background: var(--good); }
+.agent-panel { margin-block: 1rem; }
+.agent-panel label, #drawer-agent label { display: grid; gap: .45rem; }
+.agent-panel textarea, #drawer-agent input, #drawer-agent select {
+  display: block;
+  width: 100%;
+  padding: .65rem .8rem;
+  border: 1px solid var(--border-strong);
+  border-radius: .5rem;
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}
+.agent-panel > .btn { margin-bottom: .8rem; }
+.agent-sidebar { background: var(--surface-2); border-radius: .6rem; padding: 1rem; }
+.role-turn { border-top: 1px solid var(--border); padding-block: 1rem; overflow-wrap: anywhere; }
+.agent-trace pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
+.agent-trace details { padding: .5rem 1rem; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.bridge-card, .library { margin-block: 1rem; }
+.bridge-steps, .calendar-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.bridge-steps { padding: 0; list-style-position: inside; }
+.bridge-steps li { padding: 1rem; background: var(--surface-2); border-radius: .6rem; }
+.bridge-steps li::marker { font-weight: 700; color: var(--accent); }
+.bridge-steps h4 { display: inline; }
+.bridge-steps li > :is(label, div, select, p), .library > .split { margin-block-start: .65rem; }
+.bridge-steps select, .library select { display: block; width: 100%; }
+.library summary { cursor: pointer; }
+#library-rows { margin-top: 1rem; }

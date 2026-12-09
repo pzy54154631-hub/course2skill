@@ -1,0 +1,130 @@
+{
+  "schema_version": "1.0.0",
+  "overlay_id": "cn_tech_quant_recruiting",
+  "title": "China domestic campus recruiting",
+  "title_zh": "国内科技、量化、AI 与金融科技校招",
+  "scope": {
+    "en": "Use these typical planning windows to prepare questions for each employer. Confirm dates and eligibility in the current posting. Hiring and conversion decisions belong to the employer.",
+    "zh": "以下为常见规划窗口，具体日期与资格以当年岗位公告为准。录用与转正由用人单位决定。"
+  },
+  "recruiting_calendar_radar": [
+    {
+      "window": {
+        "en": "Rolling internships",
+        "zh": "日常实习"
+      },
+      "target": {
+        "en": "Check rolling openings against available days each week.",
+        "zh": "全年滚动，大二、大三及研究生可按课表寻找机会。"
+      }
+    },
+    {
+      "window": {
+        "en": "Summer internships and return offers",
+        "zh": "暑期实习与转正沟通"
+      },
+      "target": {
+        "en": "March–May applications. Ask how the team schedules end-of-summer reviews.",
+        "zh": "3–5 月集中申请。面试时询问暑期结束后的评审流程。"
+      }
+    },
+    {
+      "window": {
+        "en": "Early and main autumn rounds",
+        "zh": "秋招提前批与正式批"
+      },
+      "target": {
+        "en": "July–October. Track early and main application deadlines separately.",
+        "zh": "7–10 月分批开放，逐家核对提前批与正式批截止日。"
+      }
+    },
+    {
+      "window": {
+        "en": "Spring supplemental hiring",
+        "zh": "春招补录"
+      },
+      "target": {
+        "en": "February–April. Verify remaining openings and graduation-date criteria.",
+        "zh": "2–4 月关注新增和补录岗位，及时确认毕业时间要求。"
+      }
+    }
+  ],
+  "communication_drills": [
+    {
+      "id": "cn_metric_discrepancy",
+      "title": {
+        "en": "Align DAU and GMV definitions",
+        "zh": "数分与策略产品业务面"
+      },
+      "scenario": {
+        "en": "Two teams report different daily active users and sales totals. What will you align first?",
+        "zh": "两组 DAU 与 GMV 对不上。你会先和谁确认活跃行为、订单状态和统计日期？"
+      },
+      "follow_up": {
+        "en": "Who will sign off on the definition?",
+        "zh": "最终口径由谁确认？"
+      },
+      "example": {
+        "en": "Agree on a day boundary and event list with both teams, reconcile one day, then publish the definition and owner.",
+        "zh": "约两组负责人先对齐自然日、有效行为及退款口径，用同一天的明细核对，再发布口径和负责人。"
+      }
+    },
+    {
+      "id": "cn_project_depth_defense",
+      "title": {
+        "en": "Defend a project under operating constraints",
+        "zh": "算法、风控与数科项目深挖"
+      },
+      "scenario": {
+        "en": "Your course prototype must run under a service budget. How would you monitor it and decide when to switch it off?",
+        "zh": "课设原型要接入有时延预算的服务。你会监控什么，什么情况下回退？"
+      },
+      "follow_up": {
+        "en": "Which part did you own and who can stop the release?",
+        "zh": "你负责哪部分，谁有权停止发布？"
+      },
+      "example": {
+        "en": "I owned the prototype. Before a pilot I would agree a latency budget with the service owner and rehearse the fallback.",
+        "zh": "我负责原型。试用前，我会和服务负责人约定时延上限并演练回退流程。"
+      }
+    },
+    {
+      "id": "cn_backfill_sla_tradeoff",
+      "title": {
+        "en": "Negotiate a missed delivery window",
+        "zh": "搜广推与数据工程排期"
+      },
+      "scenario": {
+        "en": "A feature backfill will arrive after the agreed delivery time. What can downstream teams safely use today?",
+        "zh": "离线特征回溯赶不上约定交付时间。下游今天可以用什么？"
+      },
+      "follow_up": {
+        "en": "Who decides how long to serve yesterday’s snapshot?",
+        "zh": "昨天的快照最多能用多久，由谁拍板？"
+      },
+      "example": {
+        "en": "Offer a dated snapshot, flag stale fields to the owner, and schedule the next update before the cutoff.",
+        "zh": "先提供标注日期的快照，请下游负责人确认可接受的延迟，约好下一次同步时间。"
+      }
+    },
+    {
+      "id": "cn_internship_timeline",
+      "title": {
+        "en": "Discuss availability and the review process",
+        "zh": "实习转正与 HR 沟通"
+      },
+      "scenario": {
+        "en": "HR needs your earliest start date, weekly availability and expectations for a return offer.",
+        "zh": "HR 想了解你的到岗周期、每周课表与转正预期。"
+      },
+      "follow_up": {
+        "en": "Which dates can you confirm today?",
+        "zh": "今天能确认哪些日期？"
+      },
+      "example": {
+        "en": "I can confirm three days a week after exams. Could you share the review criteria and when we can discuss the outcome?",
+        "zh": "考试后我能确认每周到岗三天。请问转正评审的标准和沟通时间？结果以正式通知为准。"
+      }
+    }
+  ]
+}

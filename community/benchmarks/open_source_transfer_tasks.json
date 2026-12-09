@@ -1,0 +1,191 @@
+{
+  "tasks": [
+    {
+      "id": "ds_1000",
+      "name": "DS-1000",
+      "category": "industry_transfer_benchmark",
+      "source_repo_or_paper": "xlang-ai/DS-1000",
+      "url": "https://github.com/xlang-ai/DS-1000",
+      "license_note": "CC BY-SA 4.0 data. Retain source attribution and review upstream code terms.",
+      "classroom_to_job_gap_tested": {
+        "en": "Perturbed Stack Overflow problems require executable Python across libraries including NumPy, pandas, SciPy and scikit-learn.",
+        "zh": "源自 Stack Overflow 的变体题要求用多个 Python 科学计算库写出可执行代码。"
+      },
+      "mapped_family_ids": [
+        "linalg_svd_to_stable_ml_preprocessing",
+        "bias_variance_to_temporal_shift_validation"
+      ],
+      "mapped_task_ids": [
+        "pca_leakage",
+        "ols_collinearity",
+        "bias_variance_temporal"
+      ],
+      "how_to_use_with_course2skill": {
+        "en": "After practice, implement a preprocessing step and test it on an altered input.",
+        "zh": "练习后实现一个预处理步骤，换一组输入检查结果。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "infiagent_dabench",
+      "name": "InfiAgent-DABench",
+      "category": "industry_transfer_benchmark",
+      "source_repo_or_paper": "InfiAgent/InfiAgent (ICML 2024)",
+      "url": "https://github.com/InfiAgent/InfiAgent",
+      "license_note": "Apache-2.0 repository. Check source CSV terms separately.",
+      "classroom_to_job_gap_tested": {
+        "en": "DAEval asks agents to execute an analysis over CSV files and return checkable results.",
+        "zh": "DAEval 要求智能体读取 CSV、执行分析并给出可核验的结果。"
+      },
+      "mapped_family_ids": [
+        "stat_testing_to_ab_experimentation",
+        "linalg_svd_to_stable_ml_preprocessing",
+        "bayes_to_decision_thresholding"
+      ],
+      "mapped_task_ids": [
+        "ab_testing_srm",
+        "ols_collinearity",
+        "bayes_thresholding"
+      ],
+      "how_to_use_with_course2skill": {
+        "en": "Before executing a table analysis, write down the unit of observation and reconcile the final counts.",
+        "zh": "分析前写清观测单位，执行后复核行数与汇总口径。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "mle_bench",
+      "name": "MLE-bench",
+      "category": "industry_transfer_benchmark",
+      "source_repo_or_paper": "openai/mle-bench",
+      "url": "https://github.com/openai/mle-bench",
+      "license_note": "MIT harness. Each Kaggle competition has separate access and data rules.",
+      "classroom_to_job_gap_tested": {
+        "en": "Kaggle competitions exercise the whole engineering pipeline from data preparation to valid submissions.",
+        "zh": "Kaggle 竞赛覆盖数据准备、训练与生成有效提交的全过程。"
+      },
+      "mapped_family_ids": [
+        "linalg_svd_to_stable_ml_preprocessing",
+        "mle_to_censored_and_misspecified_modeling",
+        "bias_variance_to_temporal_shift_validation"
+      ],
+      "mapped_task_ids": [
+        "pca_leakage",
+        "mle_censoring",
+        "bias_variance_temporal"
+      ],
+      "how_to_use_with_course2skill": {
+        "en": "Inspect a competition’s split and metric. Explain what information would actually exist at prediction time.",
+        "zh": "查看比赛的数据划分与指标，说明做预测时真正可获得哪些信息。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "science_agent_bench",
+      "name": "ScienceAgentBench",
+      "category": "industry_transfer_benchmark",
+      "source_repo_or_paper": "OSU-NLP-Group/ScienceAgentBench (ICLR 2025)",
+      "url": "https://github.com/OSU-NLP-Group/ScienceAgentBench",
+      "license_note": "MIT code. Most tasks are CC BY 4.0 with specific upstream exceptions.",
+      "classroom_to_job_gap_tested": {
+        "en": "Tasks drawn from peer-reviewed research require an executable analysis and verifiable scientific output.",
+        "zh": "源自同行评议论文的任务要求交付可运行的分析和可核验的科学结果。"
+      },
+      "mapped_family_ids": [
+        "mle_to_censored_and_misspecified_modeling",
+        "bayes_to_decision_thresholding"
+      ],
+      "mapped_task_ids": [
+        "mle_censoring",
+        "bayes_thresholding"
+      ],
+      "how_to_use_with_course2skill": {
+        "en": "Choose a public geoscience task. Document its sampling assumptions and reproduce a validation check.",
+        "zh": "选择公开地学任务，记录采样假设并复现一项验证检查。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "bird_sql",
+      "name": "BIRD-SQL",
+      "category": "industry_transfer_benchmark",
+      "source_repo_or_paper": "BIRD, A Big Bench for Large-Scale Database Grounded Text-to-SQL Evaluation",
+      "url": "https://bird-bench.github.io/",
+      "license_note": "BIRD data are released under CC BY-SA 4.0. Check the selected release.",
+      "classroom_to_job_gap_tested": {
+        "en": "Text-to-SQL over real databases requires joins, dirty value handling and external domain knowledge.",
+        "zh": "在真实数据库上写 SQL，需要处理跨表连接、脏值与外部领域知识。"
+      },
+      "mapped_family_ids": [
+        "stat_testing_to_ab_experimentation",
+        "linalg_svd_to_stable_ml_preprocessing"
+      ],
+      "mapped_task_ids": [
+        "ab_testing_srm",
+        "ols_collinearity"
+      ],
+      "how_to_use_with_course2skill": {
+        "en": "Trace one aggregate back to its joined rows. Explain how duplicate keys would change the business measure.",
+        "zh": "从汇总指标追溯到连接后的明细，解释重复键如何影响业务口径。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "mathdial",
+      "name": "MathDial",
+      "category": "socratic_tutoring_dataset",
+      "source_repo_or_paper": "eth-nlped/mathdial",
+      "url": "https://huggingface.co/datasets/eth-nlped/mathdial",
+      "license_note": "CC BY 4.0. Attribute Macina et al. and identify adaptations.",
+      "classroom_to_job_gap_tested": {
+        "en": "About 3,000 dialogues pair human teachers with simulated math students and annotate teacher moves.",
+        "zh": "约三千段对话由真人教师与模拟学生完成，并标注教师的引导动作。"
+      },
+      "mapped_family_ids": [],
+      "mapped_task_ids": [],
+      "how_to_use_with_course2skill": {
+        "en": "Compare two ways to elicit a learner’s reasoning before giving a hint. Use this for tutor practice across families.",
+        "zh": "比较两种先询问思路再提示的方式，可用于各概念的导师练习。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "mathtutorbench",
+      "name": "MathTutorBench",
+      "category": "socratic_tutoring_dataset",
+      "source_repo_or_paper": "eth-lre/mathtutorbench (EMNLP 2025)",
+      "url": "https://github.com/eth-lre/mathtutorbench",
+      "license_note": "Inspect individual task and source-dataset permissions before reuse.",
+      "classroom_to_job_gap_tested": {
+        "en": "Open-ended tutor tasks assess how models locate mistakes, ask Socratic questions and scaffold a next step.",
+        "zh": "开放式导师任务考察定位错误、苏格拉底式提问与分步搭建支架的能力。"
+      },
+      "mapped_family_ids": [],
+      "mapped_task_ids": [],
+      "how_to_use_with_course2skill": {
+        "en": "Review a post-practice debrief for a question that helps the learner repair their reasoning before revealing an answer.",
+        "zh": "复盘练习反馈，找出能让学习者在看到答案前自行修正推理的问题。"
+      },
+      "provenance": "external_open_source_reference"
+    },
+    {
+      "id": "bridge_tutoring",
+      "name": "Bridge",
+      "category": "socratic_tutoring_dataset",
+      "source_repo_or_paper": "Wang et al., Bridging the Novice-Expert Gap via Models of Decision-Making (NAACL 2024)",
+      "url": "https://platform.k12-ai-infrastructure.org/datasets/7/bridge/",
+      "license_note": "CC BY-NC 4.0. The publisher specifies research use.",
+      "classroom_to_job_gap_tested": {
+        "en": "Expert annotations and revised tutor responses show alternative ways to address a mistake in 700 human tutoring excerpts.",
+        "zh": "700 段真人辅导片段包含专家对错误的标注及其改写的导师回复。"
+      },
+      "mapped_family_ids": [],
+      "mapped_task_ids": [],
+      "how_to_use_with_course2skill": {
+        "en": "Compare a novice response with the expert revision. Identify the corrective question you could apply during a debrief.",
+        "zh": "对照新手回应与专家改写，提炼一个可用于练习复盘的纠错问题。"
+      },
+      "provenance": "external_open_source_reference"
+    }
+  ]
+}

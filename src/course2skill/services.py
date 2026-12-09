@@ -1,7 +1,7 @@
 """Transport-neutral operations shared by the REST API, the MCP server, and the CLI.
 
-Every function works on public graph data and rater marks only. Learner response
-text never enters this module, and nothing received here is written to disk. A
+Diagnostic functions work on public graph data and rater marks only. Separate
+coach requests process voluntarily submitted practice text in memory. A
 diagnostic battery lives in process memory as public IDs, an order, and commitment
 marks, so its protocol record cannot be rewritten by the caller.
 """
@@ -18,13 +18,15 @@ from typing import Literal
 from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import Field, StrictBool, ValidationError, model_validator
 
+from . import coach_agent
 from .comm_coach import AUTHORIZATION_NOTICE, CORE, coach, load_overlay
 from .drill_engine import OBSERVATIONS, DrillSession
 from .evsi import STATES, Action, Probe, ProbeDesign, select_probe
 from .graph_engine import DATA_ROOT, GraphEngine, read_json
+from .llm_client import ProviderError
 from .schemas import (
     Context, DiagnosticBatteryOrder, PublicConceptHandoff, RandomizedAssignment, StrictModel, Text,
-    TransferResponseEvent,
+    TransferResponseEvent, DebriefRequest,
 )
 from .transfer_models import PFA, battery_schedule, observed_battery_gap
 
@@ -221,7 +223,7 @@ class CoachRequest(StrictModel):
 
 
 class CourseQuery(StrictModel):
-    label: Text = Field(description="Course code, coarse topic, or canonical concept ID.")
+    label: Text = Field(max_length=200, description="Course code, coarse topic, or canonical concept ID.")
 
 
 class DeltaQuery(StrictModel):
@@ -295,6 +297,12 @@ class _Roster:
 
 
 @dataclass
+class _CoachSession:
+    debrief_families: set[str] = field(default_factory=set)
+    live_roleplay: bool = False
+
+
+@dataclass
 class _Battery:
     battery_id: str
     learner_id: str
@@ -308,6 +316,9 @@ class _Battery:
     # method, so only these handles are shown until every item is committed.
     cases: dict[str, str]
     commitments: list[dict] = field(default_factory=list)
+    scored: set[str] = field(default_factory=set)
+    coach_owner: str | None = None
+    coach_active: bool = True
 
     def pair(self, identifier: str) -> str:
         """Resolve one of this battery's case IDs or a public pair ID. Nothing is echoed."""
@@ -336,6 +347,7 @@ class BatteryStore:
         self.batteries: OrderedDict[str, _Battery] = OrderedDict()
         self.rosters: OrderedDict[str, _Roster] = OrderedDict()
         self.cases: OrderedDict[str, str] = OrderedDict()
+        self.coach_sessions: OrderedDict[str, _CoachSession] = OrderedDict()
 
     def mint_cases(self, pair_ids) -> dict[str, str]:
         """One fresh random handle per pair. No function of a pair ID enters a handle."""
@@ -405,7 +417,7 @@ def _selected_pairs(request: BatteryStart) -> list[str]:
     return list(eng.pairs)
 
 
-def battery_start(request: BatteryStart) -> dict:
+def battery_start(request: BatteryStart, coach_owner: str | None = None) -> dict:
     """Freeze pairs, equal weights, and order, then release the first prompt only.
 
     The server draws the case order and mints the case IDs afresh for each battery,
@@ -435,7 +447,7 @@ def battery_start(request: BatteryStart) -> dict:
             battery_id=battery_id, learner_id=learner_id, pair_ids=pair_ids,
             weights=dict.fromkeys(pair_ids, 1 / len(pair_ids)), order=order, frozen_at=_now(),
             session=DrillSession(eng, pair_ids, order), schedule=schedule,
-            cases=_STORE.mint_cases(pair_ids))
+            cases=_STORE.mint_cases(pair_ids), coach_owner=coach_owner)
         if roster is not None:
             roster.started.add(request.roster_index)
         _STORE.keep(_STORE.batteries, battery_id, battery, _STORE.capacity)
@@ -463,7 +475,10 @@ def _seen(identifiers: list[str]) -> tuple[set[str], bool]:
 
 def _exposure(commitment: dict) -> dict:
     sources = commitment["exposure_sources"]
-    return {"classification": "prior_exposure_recorded" if sources else "no_exposure_recorded",
+    classification = "prior_exposure_recorded" if sources else "no_exposure_recorded"
+    if "unverified_coach_session" in sources:
+        classification = "unverified_coach_session"
+    return {"classification": classification,
             "sources": list(sources), "classified_at": "far_commitment"}
 
 
@@ -496,7 +511,7 @@ def _battery_view(battery: _Battery) -> dict:
         for pair_id in battery.pair_ids]}
 
 
-def battery_commit(request: BatteryCommit) -> dict:
+def battery_commit(request: BatteryCommit, coach_owner: str | None = None) -> dict:
     """Record one commitment, then release the next item or the rater's guides.
 
     A Far commitment is classified against the exposure history as of this call:
@@ -514,6 +529,8 @@ def battery_commit(request: BatteryCommit) -> dict:
         unmatched_near = unmatched_near or history.near_history_truncated
         unmatched_guides = unmatched_guides or history.feedback_history_truncated
         battery = _STORE.battery(request.battery_id)
+        if not battery.coach_active:
+            raise ValueError("This diagnostic battery was closed")
         item = battery.session.prompt()
         if item is None or item["position"] != request.position:
             raise ValueError("Commit the currently administered item exactly once")
@@ -522,11 +539,16 @@ def battery_commit(request: BatteryCommit) -> dict:
                       "committed_at": _now()}
         if context == "F":
             released = {c["pair_id"] for c in battery.commitments if c["context"] == "N"}
+            session = _STORE.coach_sessions.get(battery.coach_owner)
             commitment["exposure_sources"] = [name for name, seen in (
                 ("assumption_delta_card",
                  eng.pairs[pair_id]["skill_family"] in history.assumption_delta_cards),
                 ("near_item", pair_id in seen_near or pair_id in released),
                 ("feedback_guide", pair_id in seen_guides),
+                ("unverified_coach_session", battery.coach_owner is not None and
+                 (coach_owner != battery.coach_owner or session is None)),
+                ("coach_debrief", session and eng.pairs[pair_id]["skill_family"] in session.debrief_families),
+                ("live_roleplay", session and session.live_roleplay),
                 ("unidentified_near_item", unmatched_near),
                 ("unidentified_feedback_guide", unmatched_guides)) if seen]
         battery.session.commit(request.position)
@@ -552,6 +574,7 @@ def drill_evaluate(request: DrillEvaluation) -> dict:
             if pair_id not in OBSERVATIONS:
                 raise ValueError("This case has no observation checklist. Send ratings instead")
             feedback = battery.session.score_observations(pair_id, request.observations)
+        battery.scored.add(pair_id)
         return {"stage": "feedback", "battery_id": battery.battery_id, "protocol_status": PROSPECTIVE,
                 "pair_id": pair_id, "case_id": battery.cases[pair_id], "context": "F",
                 "order": _order_view(battery.order), "rating_scale": RATING_SCALE, **feedback}
@@ -640,6 +663,7 @@ def _frozen_gap(battery_id: str, marks: dict[str, PairMarks]) -> dict:
     far = [{"pair_id": c["pair_id"], "position": c["position"], "committed_at": c["committed_at"],
             **_exposure(c)} for c in commitments if c["context"] == "F"]
     exposed = sum(1 for entry in far if entry["sources"])
+    unverified = any(entry["classification"] == "unverified_coach_session" for entry in far)
     return {**_gap_report(events, order, weights), "protocol_status": PROSPECTIVE,
             "battery": {"battery_id": battery_id, "frozen_at": frozen_at, "pair_ids": pair_ids,
                         "pair_weights": weights, "weights_rule": "equal, frozen before the first prompt"},
@@ -648,12 +672,14 @@ def _frozen_gap(battery_id: str, marks: dict[str, PairMarks]) -> dict:
                                       "first prompt and released one item per recorded commitment."},
             "far_observations": far,
             "far_exposure": {
-                "classification": "prior_exposure_recorded" if exposed else "no_exposure_recorded",
-                "far_score_label": "cued_practice" if exposed else "uncued",
+                "classification": ("unverified_coach_session" if unverified else
+                                   "prior_exposure_recorded" if exposed else "no_exposure_recorded"),
+                "far_score_label": ("unverified_coach_session" if unverified else
+                                    "cued_practice" if exposed else "uncued"),
                 "exposed_observations": exposed, "far_observations": len(far),
                 "basis": "Views reported with each Far commitment, plus the server's own record "
-                         "of Near items released earlier in this battery. An earlier view the "
-                         "server cannot match to a case counts as exposure."}}
+                         "of earlier Near items and coaching. A view the server cannot match to a "
+                         "case counts as exposure. Session mismatches are recorded separately."}}
 
 
 def _retrospective_gap(request: GapRequest) -> dict:
@@ -720,6 +746,91 @@ def evsi_select(request: EVSIRequest) -> dict:
 
 # ---------------------------------------------------------------- communication
 
+class DebriefLocked(ValueError):
+    def __init__(self, message="Finish submitting this diagnostic item first so uncued scoring stays uncontaminated"):
+        super().__init__(message)
+
+
+def establish_coach_session(cookie: str | None) -> str:
+    with _STORE.lock:
+        if cookie in _STORE.coach_sessions:
+            _STORE.coach_sessions.move_to_end(cookie)
+            return cookie
+        owner = secrets.token_hex(24)
+        _STORE.keep(_STORE.coach_sessions, owner, _CoachSession(), _STORE.capacity)
+        return owner
+
+
+def has_uncommitted_far(owner: str) -> bool:
+    with _STORE.lock:
+        return any(b.coach_active and b.coach_owner == owner and
+                   any(context == "F" for _, context in b.schedule[len(b.commitments):])
+                   for b in _STORE.batteries.values())
+
+
+def reserve_live_roleplay(owner: str) -> bool:
+    """Record prospective exposure atomically with permission to release provider prose."""
+    with _STORE.lock:
+        session = _STORE.coach_sessions.get(owner)
+        if session is None or has_uncommitted_far(owner):
+            return False
+        session.live_roleplay = True
+        return True
+
+
+def close_coach_battery(request: DrillProgress, owner: str):
+    """The browser discarded this battery. Its original commitments remain immutable."""
+    with _STORE.lock:
+        record = _STORE.battery(request.battery_id)
+        if record.coach_owner != owner:
+            raise ValueError("Unknown battery for this session")
+        record.coach_active = False
+        return {"closed": True}
+
+
+def agent_debrief(request: DebriefRequest, owner: str | None, client_factory):
+    eng = engine()
+    edge = eng.edges.get(request.family_id)
+    if edge is None:
+        raise ValueError("Unknown skill family")
+    with _STORE.lock:
+        if edge.edge_id in request.active_unscored_families:
+            raise DebriefLocked()
+        battery = _STORE.battery(request.battery_id) if request.battery_id else None
+        session = _STORE.coach_sessions.get(owner)
+        if request.cued_practice and not session and not (battery and request.scored_case_handle):
+            raise DebriefLocked("Establish your coach session at /api/agent/status and use its session cookie")
+        for b in _STORE.batteries.values():
+            if b is not battery and not (owner and b.coach_owner == owner and b.coach_active):
+                continue
+            if any(p not in b.scored and eng.pairs[p]["skill_family"] == edge.edge_id for p in b.pair_ids):
+                raise DebriefLocked()
+        scored_pair = None
+        if request.scored_case_handle:
+            if battery:
+                scored_pair = next((eng.pairs[p] for p in battery.scored
+                                    if battery.cases[p] == request.scored_case_handle
+                                    and eng.pairs[p]["skill_family"] == edge.edge_id), None)
+            if scored_pair is None:
+                raise ValueError("The scored case must match this battery and family")
+        elif not request.cued_practice:
+            raise ValueError("Supply the scored battery and case handle or explicitly start cued practice")
+        client = client_factory()
+        # Record before release, under the same lock as Far commitments and starts.
+        if session:
+            session.debrief_families.add(edge.edge_id)
+    result = coach_agent.debrief_diagnosis(request, client, edge, scored_pair,
+                                          protected=lambda: has_uncommitted_far(owner))
+    if client.base_url:
+        # A provider can repeat a held-out answer from memory or from caller-supplied history.
+        prose = " ".join((result["reply"] + " " + result["socratic_follow_up"]).casefold().split())
+        for pair in eng.pairs.values():
+            if pair is not scored_pair and any(" ".join(anchor.casefold().split()) in prose
+                                              for anchor in pair["far_item_uncued"]["rubric"].values()):
+                raise ProviderError("Provider returned a protected diagnostic answer")
+    return result
+
+
 def comm_coach(request: CoachRequest) -> dict:
     practice = coach(request.template, directness=request.directness,
                      formality=request.formality, overlay_enabled=request.overlay_enabled)
@@ -732,7 +843,34 @@ def comm_coach(request: CoachRequest) -> dict:
 def coach_templates() -> dict:
     return {"templates": [{"template": key, "title": COACH_TITLES[key], "task": CORE[key][0]}
                           for key in CORE],
-            "directness": ["direct", "gentle"], "formality": ["formal", "conversational"]}
+            "directness": ["direct", "gentle"], "formality": ["formal", "conversational"],
+            "scenarios": [{"id": name, "brief": brief[0],
+                           "legal_notice": AUTHORIZATION_NOTICE if name == coach_agent.AUTH_SCENARIO else None}
+                          for name, brief in coach_agent.SCENARIOS.items() if name not in coach_agent.CN_DRILLS]}
+
+
+CN_OVERLAY_ID = "cn_tech_quant_recruiting"
+
+
+def recruiting_overlay(overlay_id: str) -> dict:
+    if overlay_id == CN_OVERLAY_ID:
+        return coach_agent.CN_OVERLAY
+    if overlay_id == "intl_us_recruiting":
+        return intl_overlay()
+    raise KeyError(overlay_id)
+
+
+def overlay_catalog() -> dict:
+    return {"overlays": [{"overlay_id": key, "title": recruiting_overlay(key)["title"]}
+                         for key in ("intl_us_recruiting", CN_OVERLAY_ID)]}
+
+
+def open_source_tasks(category: str | None, family_id: str | None) -> dict:
+    catalog = read_json(DATA_ROOT / "community/benchmarks/open_source_transfer_tasks.json")
+    return {"tasks": [row for row in catalog["tasks"]
+                      if (category is None or row["category"] == category)
+                      and (family_id is None or family_id in row["mapped_family_ids"]
+                           or family_id in row["mapped_task_ids"])]}
 
 
 def intl_overlay() -> dict:

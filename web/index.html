@@ -28,6 +28,9 @@
       </div>
     </div>
     <div class="prefs">
+      <label><span class="sr-only">Interface language</span><select id="ui-language" aria-label="Interface language">
+        <option value="en-US">English</option><option value="zh-CN">中文</option></select></label>
+      <button type="button" class="btn agent-status" id="agent-status" aria-haspopup="dialog">Offline Coach Agent</button>
       <label class="switch">
         <input type="checkbox" id="toggle-bilingual">
         <span class="switch-track" aria-hidden="true"></span>
@@ -66,6 +69,43 @@
         <h2 id="explore-title">Explore the transfer graph</h2>
         <p>Each path links a course concept to an industry skill and the roles where that skill is used. Open a path to see which textbook assumptions break in production and which skills sit outside the coursework.</p>
       </div>
+      <section class="card bridge-card" aria-labelledby="bridge-heading">
+        <h3 id="bridge-heading">Classroom to job prep</h3>
+        <ol class="bridge-steps">
+          <li><h4>Just learned in class</h4>
+            <label for="bridge-picker">Public course concept</label>
+            <select id="bridge-picker"></select>
+            <div class="button-row"><button class="btn" id="bridge-add">Add concept</button>
+              <button class="btn" id="bridge-clear">Clear selection</button></div>
+            <div id="bridge-selected" class="chips" aria-live="polite"></div>
+          </li>
+          <li><h4>Where textbook assumptions break</h4>
+            <p class="footnote">Opening a path reveals its assumptions and records cued practice for that family.</p>
+            <div id="bridge-paths" class="stack-sm"></div>
+          </li>
+          <li><h4>Practice what comes next</h4>
+            <div class="stack-sm">
+              <button class="btn primary" id="bridge-diagnose">Diagnostic practice</button>
+              <button class="btn" id="bridge-debrief">Four-dimension AI debrief</button>
+              <button class="btn" id="bridge-us">US / global interview</button>
+              <button class="btn" id="bridge-cn">China domestic interview</button>
+            </div>
+          </li>
+        </ol>
+      </section>
+      <details class="card library" id="library">
+        <summary><strong>Open-Source Task &amp; Benchmark Bridge</strong></summary>
+        <div class="split">
+          <label>Category<select id="library-category">
+            <option value="">All categories</option>
+            <option value="industry_transfer_benchmark">Industry transfer</option>
+            <option value="socratic_tutoring_dataset">Socratic tutoring</option>
+          </select></label>
+          <label>Skill family<select id="library-family"></select></label>
+        </div>
+        <div id="library-rows" class="stack-sm" aria-live="polite"></div>
+      </details>
+
       <form id="course-search" class="search" role="search">
         <label for="course-label">Course code, topic, or concept ID</label>
         <div class="search-row">
@@ -110,6 +150,7 @@
       </div>
 
       <div id="family-detail" class="detail" aria-live="polite"></div>
+      <div id="debrief-panel" class="card agent-panel" hidden></div>
     </section>
 
     <!-- 2. Diagnose -->
@@ -171,6 +212,30 @@
         </div>
         <button type="button" class="btn primary" id="open-overlay">Open overlay</button>
       </div>
+      <section class="card stack" aria-labelledby="cn-overlay-title">
+        <label class="switch"><input type="checkbox" id="cn-toggle"><span class="switch-track" aria-hidden="true"></span>
+          <strong id="cn-overlay-title">China domestic campus recruiting</strong></label>
+        <div id="cn-planning" class="stack-sm" hidden></div>
+      </section>
+      <section class="card agent-panel stack" aria-labelledby="roleplay-title">
+        <h3 id="roleplay-title" data-term="mock_interview">Stakeholder mock interview</h3>
+        <div class="split">
+          <label>Scenario<select id="role-scenario"></select></label>
+          <label>Stakeholder<select id="role-persona">
+            <option value="staff_ds">Staff DS</option>
+            <option value="hiring_manager">Hiring Manager</option>
+            <option value="product_manager">Product Manager</option>
+          </select></label>
+        </div>
+        <p id="role-brief" class="quote"></p>
+        <div id="role-brief-notice" class="notice legal" hidden></div>
+        <div id="role-turns" class="stack" aria-live="polite"></div>
+        <label for="role-message">Your reply to the stakeholder</label>
+        <textarea id="role-message" rows="3" maxlength="4000" placeholder="What do you recommend, and what do you need from me?"></textarea>
+        <p class="footnote">Use the public scenario. Live mode sends these practice turns to your selected provider.</p>
+        <div class="button-row"><button class="btn primary" id="role-send">Send reply</button>
+          <button class="btn" id="role-reset">Restart interview</button></div>
+      </section>
     </section>
   </main>
   </div>
@@ -180,6 +245,25 @@
   </footer>
 
   <div id="scrim" class="scrim" hidden></div>
+
+  <aside id="drawer-agent" class="drawer" role="dialog" aria-modal="true" aria-labelledby="agent-title" hidden>
+    <div class="drawer-head"><h2 id="agent-title">AI Coach Settings</h2>
+      <button type="button" class="btn icon-only" data-close aria-label="Close settings">✕</button></div>
+    <div class="drawer-body stack">
+      <label>Provider<select id="agent-provider">
+        <option>Server default</option><option>Offline Coach</option><option>OpenAI</option><option>DeepSeek</option>
+        <option>Qwen (DashScope)</option><option>Moonshot Kimi</option><option>Zhipu GLM</option>
+        <option>OpenRouter</option><option>Gemini</option><option>Local Ollama</option><option>Custom</option>
+      </select></label>
+      <label>Base URL<input id="agent-url" type="url" spellcheck="false" autocomplete="off"></label>
+      <label>Model ID (editable suggestion)<input id="agent-model" spellcheck="false" autocomplete="off"></label>
+      <label>API key<input id="agent-key" type="password" spellcheck="false" autocomplete="off"></label>
+      <p class="footnote">Saved settings last for this browser tab. Live requests send practice text through this server to the selected provider.</p>
+      <div class="button-row"><button class="btn" id="agent-test">Test Connection</button>
+        <button class="btn primary" id="agent-save">Apply settings</button></div>
+      <p id="agent-test-result" role="status"></p>
+    </div>
+  </aside>
 
   <aside id="drawer-overlay" class="drawer" role="dialog" aria-modal="true" aria-labelledby="overlay-title" hidden>
     <div class="drawer-head">
@@ -211,6 +295,7 @@
   </aside>
 
   <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="locale-zh.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

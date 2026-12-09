@@ -1,0 +1,107 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "China domestic recruiting overlay",
+  "$defs": {
+    "localized": {
+      "type": "object",
+      "required": [
+        "en",
+        "zh"
+      ],
+      "properties": {
+        "en": {
+          "type": "string",
+          "minLength": 1
+        },
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "required": [
+    "schema_version",
+    "overlay_id",
+    "title",
+    "title_zh",
+    "scope",
+    "recruiting_calendar_radar",
+    "communication_drills"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "overlay_id": {
+      "const": "cn_tech_quant_recruiting"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "title_zh": {
+      "type": "string",
+      "minLength": 1
+    },
+    "scope": {
+      "$ref": "#/$defs/localized"
+    },
+    "recruiting_calendar_radar": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "window",
+          "target"
+        ],
+        "properties": {
+          "window": {
+            "$ref": "#/$defs/localized"
+          },
+          "target": {
+            "$ref": "#/$defs/localized"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "communication_drills": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "scenario",
+          "follow_up",
+          "example"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "$ref": "#/$defs/localized"
+          },
+          "scenario": {
+            "$ref": "#/$defs/localized"
+          },
+          "follow_up": {
+            "$ref": "#/$defs/localized"
+          },
+          "example": {
+            "$ref": "#/$defs/localized"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,8 +1,8 @@
 """REST API and static host for the zero-build web client."""
 
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,6 +10,9 @@ from pydantic import ValidationError
 
 from . import __version__, services
 from .graph_engine import DATA_ROOT
+from .coach_agent import roleplay_turn
+from .llm_client import LLMClient, ProviderError
+from .schemas import DebriefRequest, RoleplayRequest
 
 WEB_ROOT = DATA_ROOT / "web"
 
@@ -22,10 +25,15 @@ app = FastAPI(
 
 
 @app.exception_handler(RequestValidationError)
-async def invalid_request(_, exc: RequestValidationError):
+async def invalid_request(request: Request, exc: RequestValidationError):
     # Report the location and rule. Submitted values are not echoed back.
-    return JSONResponse(status_code=422, content={"detail": [
-        {"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]})
+    errors = [{"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+    if request.url.path.startswith("/api/agent/"):
+        # Unknown field names can themselves be user-supplied secrets.
+        for error in errors:
+            if error["type"] == "extra_forbidden":
+                error["loc"] = ["body"]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 def _run(operation, *args):
@@ -38,6 +46,10 @@ def _run(operation, *args):
         raise HTTPException(status_code=422, detail=[
             {"type": e["type"], "loc": list(e["loc"]), "msg": e["msg"]}
             for e in exc.errors(include_input=False, include_url=False, include_context=False)]) from None
+    except services.DebriefLocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except ProviderError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
 
@@ -60,6 +72,11 @@ def map_course(label: str = Query(min_length=1, max_length=200,
     return services.map_course(label)
 
 
+@app.post("/api/graph/map-course")
+def map_course_body(request: services.CourseQuery):
+    return services.map_course(request.label)
+
+
 @app.get("/api/diagnostic-pairs")
 def diagnostic_pairs():
     return services.diagnostic_pairs()
@@ -70,14 +87,29 @@ def battery_roster(request: services.RosterRequest):
     return _run(services.battery_roster, request)
 
 
+def _coach_session(http: Request, response: Response):
+    cookie = http.cookies.get("c2s_practice")
+    owner = services.establish_coach_session(cookie)
+    if cookie != owner:
+        response.set_cookie("c2s_practice", owner, httponly=True, samesite="strict",
+                            secure=http.url.scheme == "https", path="/api")
+    response.headers["Cache-Control"] = "no-store"
+    return owner
+
+
 @app.post("/api/battery/start")
-def battery_start(request: services.BatteryStart):
-    return _run(services.battery_start, request)
+def battery_start(request: services.BatteryStart, http: Request, response: Response):
+    return _run(services.battery_start, request, _coach_session(http, response))
+
+
+@app.post("/api/battery/close")
+def battery_close(request: services.DrillProgress, http: Request, response: Response):
+    return _run(services.close_coach_battery, request, _coach_session(http, response))
 
 
 @app.post("/api/battery/commit")
-def battery_commit(request: services.BatteryCommit):
-    return _run(services.battery_commit, request)
+def battery_commit(request: services.BatteryCommit, http: Request):
+    return _run(services.battery_commit, request, http.cookies.get("c2s_practice"))
 
 
 @app.post("/api/drill/next")
@@ -105,14 +137,64 @@ def comm_templates():
     return services.coach_templates()
 
 
+@app.get("/api/agent/status")
+def agent_status(http: Request, response: Response):
+    _coach_session(http, response)
+    return _run(LLMClient.configured).status()
+
+
+@app.post("/api/agent/test-connection")
+def agent_test_connection(http: Request):
+    return _run(_run(LLMClient.configured, http.headers).test_connection)
+
+
+@app.post("/api/agent/debrief")
+def agent_debrief(request: DebriefRequest, http: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    owner = (_coach_session(http, response) if request.battery_id and request.scored_case_handle
+             else http.cookies.get("c2s_practice"))
+    return _run(services.agent_debrief, request, owner,
+                lambda: LLMClient.configured(http.headers))
+
+
+@app.post("/api/agent/roleplay")
+def agent_roleplay(request: RoleplayRequest, http: Request, response: Response):
+    owner = _coach_session(http, response)
+    return _run(roleplay_turn, request, _run(LLMClient.configured, http.headers),
+                lambda: services.has_uncommitted_far(owner),
+                lambda: services.reserve_live_roleplay(owner))
+
+
 @app.post("/api/comm/coach")
 def comm_coach(request: services.CoachRequest):
     return _run(services.comm_coach, request)
 
 
+@app.get("/api/overlays")
+def overlays():
+    return services.overlay_catalog()
+
+
+@app.get("/api/overlays/intl-us")
 @app.get("/api/overlays/intl")
 def intl_overlay():
     return services.intl_overlay()
+
+
+@app.get("/api/overlays/{overlay_id}")
+def overlay_by_id(overlay_id: str):
+    try:
+        return services.recruiting_overlay(overlay_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="Unknown recruiting overlay") from None
+
+
+@app.get("/api/benchmarks/open-source")
+def open_source_benchmarks(
+    category: Literal["industry_transfer_benchmark", "socratic_tutoring_dataset"] | None = None,
+    family_id: str | None = None,
+):
+    return services.open_source_tasks(category, family_id)
 
 
 @app.post("/api/handoff/import")

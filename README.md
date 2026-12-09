@@ -69,11 +69,29 @@ uvicorn course2skill.api:app --reload
 course2skill --help
 python -m course2skill.mcp_server
 
-# 3. Verify all 7 test modules & reproducible evaluations
+# 3. Verify the test suite and reproducible evaluations
 pytest -q
 python -m eval.run_transfer_benchmark
 python -m eval.run_randomized_eval_design
 ```
+
+## Adaptive coach
+
+Select **Offline Coach Agent** in the top bar to configure a provider for this tab. The default coach runs locally. For a server-wide provider, set `COURSE2SKILL_BASE_URL`, `COURSE2SKILL_MODEL`, and `COURSE2SKILL_API_KEY`. A loopback Ollama or vLLM endpoint can run without a key. The model must support OpenAI-compatible chat completions with function tools.
+
+After scoring a Far case, select **Debrief this scored case** to discuss a fresh practice diagnosis. The graph explorer also supports explicit cued practice, which records exposure for later batteries. Rubric coverage describes language found in the practice response. The original diagnostic answer stays in the tab and its rater marks remain independent.
+
+In **Practice interview and workplace**, choose a scenario and stakeholder. Live mode sends the practice conversation to the configured provider. Per-tab credentials stay in session storage and travel in the request headers. Course2Skill keeps practice text and provider credentials out of its server-side storage.
+
+The endpoints are `POST /api/agent/debrief`, `POST /api/agent/roleplay`, `GET /api/agent/status`, and `POST /api/agent/test-connection`. For a per-request provider, supply `X-LLM-Base-URL`, `X-LLM-Model`, and `X-LLM-API-Key` together. Send `X-LLM-Mode: offline` to use the contextual coach with a live server default.
+
+## Classroom and recruiting bridge
+
+Select the concepts you have just studied or import public concept IDs from SyllabusGuard. Open a path for assumption cards and related open-source tasks, or go straight to the diagnostic to preserve an uncued attempt. The task library supports category and family filters. Its links include upstream licensing notes.
+
+The language selector switches the interface between English and Chinese. Glossary and recruiting preferences are independent. In interview practice, enable **China domestic campus recruiting** for the campus calendar and four domestic scenarios. The provider drawer includes DeepSeek, DashScope Qwen, Moonshot Kimi and Zhipu GLM. Server deployments can set `COURSE2SKILL_PRESET` to `deepseek`, `qwen`, `kimi` or `glm` with a provider key.
+
+The offline exporter and Apple Silicon and CUDA adapter recipes are in the [training guide](training/README.md).
 
 ## Model Card & Limitations
 

@@ -67,6 +67,12 @@ python -m eval.run_transfer_benchmark
 python -m eval.run_randomized_eval_design
 ```
 
+## 从课堂概念到实习与校招
+
+在图谱中用中文课程名搜索，或导入 SyllabusGuard 的公开概念 ID。在桥接面板可直接进入诊断，也可展开假设卡片和关联开源任务。查看卡片会记录该技能族的提示暴露。开源任务库可按类别和技能族筛选，条目附原始出处与许可说明。
+
+语言选择器与双语术语表分别设置。在沟通练习中启用国内校招支持，即可查看招聘日历并选择四个业务面试场景。在线辅导支持 DeepSeek、通义千问、月之暗面和智谱。离线导出、Apple Silicon 和 CUDA 微调步骤见[训练指南](training/README.md)。
+
 ## Model Card 与边界声明
 
 - 本仓库用于本科 STEM/DS 远迁移教学与面试沟通练习，**不预测录用概率，也不构成移民或法律建议**；任何 CPT/OPT 相关表述均须先向本校 DSO/ISSS 与 USCIS 官方指南确认。

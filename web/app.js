@@ -124,6 +124,7 @@ const SYNTHETIC_PREVIEW = {
   ],
 };
 const ZH = {
+  mock_interview: '利益相关者模拟面试', debrief: '迁移诊断复盘', coach_trace: '工具调用记录',
   course_concept: '课程概念',
   industry_skill: '行业技能',
   role_relevance: '岗位相关性',
@@ -252,6 +253,9 @@ const EXPOSURE_SOURCES = {
   assumption_delta_card: 'its assumption-delta cards',
   near_item: 'its textbook item',
   feedback_guide: 'its feedback guide',
+  coach_debrief: 'a family debrief',
+  live_roleplay: 'live roleplay feedback',
+  unverified_coach_session: 'the coach session could not be verified',
   unidentified_near_item: 'a textbook item from an earlier battery that can no longer be matched to a case',
   unidentified_feedback_guide: 'a feedback guide from an earlier battery that can no longer be matched to a case',
 };
@@ -340,8 +344,9 @@ function icon(name) {
 }
 
 function term(key, label) {
-  return h('span', {class: 'term'}, label || LABELS[key] || key,
-    ZH[key] ? h('span', {class: 'zh', lang: 'zh-CN'}, ZH[key]) : null);
+  const english = label || LABELS[key] || key;
+  return h('span', {class: 'term', 'data-term': key}, english,
+    ZH[key] ? h('span', {class: 'zh', lang: 'zh-CN', 'data-alternate': english}, ZH[key]) : null);
 }
 
 /* Δ with a "transfer" subscript, for running text. */
@@ -371,12 +376,12 @@ function explain(detail) {
   return detail.message || '';
 }
 
-async function api(path, body) {
+async function api(path, body, headers = {}) {
   const init = body === undefined ? {} : {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+    method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, redirect: 'error', body: JSON.stringify(body),
   };
   let response;
-  try { response = await fetch(path, init); } catch (_) {
+  try { response = await fetch(path, {...init, credentials: 'same-origin'}); } catch (_) {
     // The request never reached a server: opened from disk, or the server is stopped.
     const error = new Error(OFFLINE_MESSAGE);
     error.offline = true;
@@ -826,6 +831,7 @@ function drawLinks() {
 }
 
 function renderDetail() {
+  renderDebrief();
   const root = $('family-detail');
   const family = state.byId.get(state.selected);
   if (!family) {
@@ -909,6 +915,9 @@ async function searchCourses(event) {
     $('search-status').textContent = result.matches.length
       ? `${result.matches.length} mapped path${result.matches.length === 1 ? '' : 's'} for “${label}”.`
       : `No mapped path for “${label}” yet. Coursework outside the graph is not assumed to transfer.`;
+    if (result.matches.some(match => match.mapping_scope === 'related_implementation_practice')) {
+      $('search-status').append(' ', h('span', null, 'Related implementation practice; this course title alone does not establish coverage.'));
+    }
     renderFilters();
     renderGraph();
   });
@@ -933,11 +942,14 @@ function diagnoseFamily(family) {
 /* ---------------------------------------------------------------- 2a. drill */
 
 function resetDrill() {
+  const previous = state.drill?.batteryId;
+  if (previous) guarded(() => api('/api/battery/close', {battery_id: previous}));
   state.drill = {stage: 'idle', batteryId: null, total: 0, committed: 0, item: null, cases: [],
     responses: [], marks: {}, scale: '', pending: false};
   state.gap = null;
   state.gapMarks = null;
   renderDrill();
+  renderDebrief();
   renderGap();
 }
 
@@ -946,11 +958,18 @@ function resetDrill() {
    commitment. A family-scoped battery is requested by skill family. This client never
    holds a pair ID before the server releases the labels. */
 async function startBattery() {
+  const drill = state.drill;
+  if (drill.pending) return;
+  drill.pending = true;
+  renderDebrief();
   const scoped = $('drill-scope') && $('drill-scope').value === 'family' && state.scope;
   await guarded(async () => {
-    applyStep(await api('/api/battery/start',
-      scoped ? {skill_families: [state.scope.familyId]} : {}));
+    const step = await api('/api/battery/start', scoped ? {skill_families: [state.scope.familyId]} : {});
+    if (state.drill === drill) applyStep(step);
+    else await api('/api/battery/close', {battery_id: step.battery_id});
   });
+  drill.pending = false;
+  renderDebrief();
 }
 
 async function commitItem(text) {
@@ -1081,9 +1100,10 @@ function ratingCase(drill, c, index) {
     h('div', {class: 'card-head'},
       h('h3', null, `Case ${index + 1}: ${family ? humanize(family.industry_skill.id) : c.pair_id}`),
       h('span', {class: `badge ${exposed ? 'warn' : 'neutral'}`, title: exposed
-        ? `Committed after you had seen ${c.far_exposure.sources.map((source) => EXPOSURE_SOURCES[source] || source).join(', ')}.`
+        ? `Exposure record: ${c.far_exposure.sources.map((source) => EXPOSURE_SOURCES[source] || source).join(', ')}.`
         : 'No earlier view of the matching cards, textbook item, or feedback was recorded.'},
-      exposed ? 'Applied case · cued practice' : 'Applied case · no prior exposure recorded')),
+      c.far_exposure.classification === 'unverified_coach_session' ? 'Applied case · unverified session' :
+        exposed ? 'Applied case · cued practice' : 'Applied case · no prior exposure recorded')),
     h('details', null,
       h('summary', null, 'Your responses (kept in this tab)'),
       h('p', {class: 'local-echo'}, `Applied case: ${drill.responses[index] || '(left blank)'}`),
@@ -1113,6 +1133,10 @@ function ratingCase(drill, c, index) {
           onchange: () => { marks[key] = value; renderDrill(); }}),
         h('span', null, text)))));
   return h('section', {class: 'case'}, head,
+    h('button', {class: 'btn', onclick: () => {
+      selectFamily(c.skill_family); go('explore');
+      requestAnimationFrame(() => $('debrief-panel').scrollIntoView({block: 'start'}));
+    }}, 'Debrief this scored case'),
     RUBRIC.map((dimension) => {
       const entry = feedback.dimensions[dimension];
       return h('div', {class: 'dimension'},
@@ -1141,6 +1165,7 @@ async function scoreCase(c) {
     else request.ratings = Object.fromEntries(RUBRIC.map((d) => [d, marks.ratings[d] || 0]));
     marks.feedback = await api('/api/drill/evaluate', request);
     renderDrill();
+    renderDebrief();
   });
 }
 
@@ -1335,7 +1360,9 @@ function renderGap() {
   }
   // The Far label follows the server's per-observation exposure record, never a default.
   const uncued = gap.far_exposure.far_score_label === 'uncued';
-  const farName = uncued ? 'Far (uncued applied)' : 'Far (applied, cued practice)';
+  const unverified = gap.far_exposure.far_score_label === 'unverified_coach_session';
+  const farName = unverified ? 'Far (unverified coach session)' :
+    uncued ? 'Far (uncued applied)' : 'Far (applied, cued practice)';
   const observations = gap.far_observations || [];
   const cuedCases = observations.filter((o) => o.sources.length);
   const seen = (o) => o.sources.map((source) => EXPOSURE_SOURCES[source] || source).join(', ');
@@ -1354,9 +1381,11 @@ function renderGap() {
       name: caseName(pairId), near: marks.near_correct, far: marks.far_correct,
       badge: observation ? {
         tone: cued ? 'warn' : 'neutral',
-        text: cued ? 'Cued practice' : 'No prior exposure recorded',
-        label: cued ? term('exposure_cued', 'Cued practice') : term('exposure_none', 'No prior exposure recorded'),
-        title: cued ? `Committed after you had seen ${seen(observation)}.`
+        text: observation.classification === 'unverified_coach_session' ? 'Unverified session' :
+          cued ? 'Cued practice' : 'No prior exposure recorded',
+        label: observation.classification === 'unverified_coach_session' ? 'Unverified session' :
+          cued ? term('exposure_cued', 'Cued practice') : term('exposure_none', 'No prior exposure recorded'),
+        title: cued ? `Exposure record: ${seen(observation)}.`
           : 'No earlier view of the matching cards, textbook item, or feedback was recorded.',
       } : null,
     };
@@ -1370,14 +1399,16 @@ function renderGap() {
   mount(root,
     uncued ? null : h('div', {class: 'notice'},
       h('strong', null, 'Practice run, not an uncued measurement'),
-      `${gap.far_exposure.exposed_observations} of ${gap.far_exposure.far_observations} applied cases were committed after you had already seen matching material, so the applied score is cued.`,
-      h('ul', {class: 'gap-list'}, cuedCases.map((o) => h('li', null, `${caseName(o.pair_id)}: seen ${seen(o)}`)))),
+      unverified ? 'The server could not verify the coach session for every applied response.' :
+        `${gap.far_exposure.exposed_observations} of ${gap.far_exposure.far_observations} applied cases had prior exposure recorded, so the applied score is cued.`,
+      h('ul', {class: 'gap-list'}, cuedCases.map((o) => h('li', null,
+        `${caseName(o.pair_id)}: ${o.classification === 'unverified_coach_session' ? '' : 'seen '}${seen(o)}`)))),
     gapFigures({
       groups: [{name: 'This battery', sub: plural(items, 'matched case', 'matched cases'),
         N: {value: gap.N, interval: gap.ci95.N}, F: {value: gap.F, interval: gap.ci95.F},
         D: {value: gap.Delta_transfer, interval: gap.ci95.Delta_transfer}}],
       cases, farName,
-      farLabel: term('far', uncued ? 'Far · uncued applied' : 'Far · applied, cued practice'),
+      farLabel: unverified ? farName : term('far', uncued ? 'Far · uncued applied' : 'Far · applied, cued practice'),
       subtitle: `Weighted share of ${plural(items, 'matched item', 'matched items')} per context marked correct, on a 0 to 1 scale.`,
     }),
     h('ul', {class: 'footnote'},
@@ -1707,6 +1738,7 @@ function segmented(name, options) {
   return h('div', {class: 'segmented'}, options.map((option) => h('label', null,
     h('input', {type: 'radio', name, checked: state.coach[name] === option, onchange: () => {
       state.coach[name] = option;
+      invalidateInterview();
       refreshCoach();
     }}),
     h('span', null, humanize(option)))));
@@ -1889,6 +1921,7 @@ async function openOverlay() {
 }
 
 function setOverlay(enabled, open) {
+  invalidateInterview();
   state.overlay = enabled;
   $('toggle-overlay').checked = enabled;
   $('overlay-entry').hidden = !enabled;
@@ -1899,6 +1932,7 @@ function setOverlay(enabled, open) {
 function setBilingual(enabled) {
   $('toggle-bilingual').checked = enabled;
   document.body.classList.toggle('bilingual', enabled);
+  renderDebrief();
 }
 
 /* ---------------------------------------------------------------- drawers */
@@ -1931,6 +1965,179 @@ function trapFocus(event) {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 }
 
+/* Public concepts only. A selection never starts a battery or reveals a solution. */
+const bridgeConcepts = new Map();
+let bridgeFamily = '';
+let references;
+let domestic;
+let domesticEnabled = false;
+let libraryRevision = 0;
+const localText = (pair) => pair[state.uiLanguage === 'zh-CN' ? 'zh' : 'en'];
+
+async function libraryData() {
+  if (!references) {
+    references = api('/api/benchmarks/open-source').then(result => result.tasks)
+      .catch(error => { references = null; throw error; });
+  }
+  return references;
+}
+
+function familyName(id) {
+  const concept = state.byId.get(id)?.course_concept;
+  return (state.uiLanguage === 'zh-CN' && ZH[concept?.id]) || concept?.topic || id;
+}
+
+function renderBridge() {
+  const ids = [...new Set([...bridgeConcepts.values()].flat())];
+  if (!ids.includes(bridgeFamily)) bridgeFamily = ids[0] || '';
+  mount($('bridge-selected'), [...bridgeConcepts.keys()].map(id => h('code', {class: 'chip'}, id)));
+  const choose = h('select', {'aria-label': 'Bridge practice family', onchange: e => {
+    bridgeFamily = e.target.value;
+  }}, ids.map(id => h('option', {value: id}, familyName(id))));
+  choose.value = bridgeFamily;
+  mount($('bridge-paths'), ids.length ? [choose,
+    h('button', {class: 'btn', onclick: () => revealBridge('family-detail')}, 'Open assumption cards and tasks')]
+    : h('p', {class: 'muted'}, bridgeConcepts.size ? 'No local path for this concept yet.' : 'Choose a concept or import a handoff.'));
+  $('bridge-debrief').disabled = !ids.length;
+}
+
+function revealBridge(target) {
+  if (!state.byId.has(bridgeFamily)) return;
+  if (target === 'debrief-panel') {
+    const drill = state.drill;
+    const activeCase = drill?.cases.find(c => c.skill_family === bridgeFamily);
+    if (drill?.pending || drill?.stage === 'administer' ||
+        (activeCase && !drill.marks[activeCase.pair_id]?.feedback)) {
+      go('diagnose');
+      return;
+    }
+  }
+  state.role = state.quick = state.visible = null;
+  renderFilters();
+  state.selected = bridgeFamily;
+  renderGraph(); // Records card exposure before displaying the family.
+  go('explore');
+  if (target === 'family-detail') {
+    const id = bridgeFamily;
+    guarded(async () => {
+      const tasks = (await libraryData()).filter(task => task.mapped_family_ids.includes(id));
+      if (state.selected === id) $('family-detail').append(h('section', {class: 'card stack-sm'},
+        h('h4', null, 'Related open-source tasks'),
+        tasks.length ? tasks.map(task => referenceCard(task))
+          : h('p', null, 'No catalog entry is mapped to this family yet.')));
+    });
+  }
+  $(target).scrollIntoView({block: 'start'});
+}
+
+function referenceCard(task) {
+  const details = h('details', {class: 'mini-card'}, h('summary', null, task.name));
+  // Details and outbound links only appear after the exposure is on record.
+  details.addEventListener('toggle', () => {
+    if (!details.open || details.dataset.loaded) return;
+    for (const id of task.mapped_family_ids) recordExposure('cards', id);
+    details.dataset.loaded = 'true';
+    const bilingualLine = pair => h('p', {'data-alternate': pair.zh}, pair.en);
+    details.append(bilingualLine(task.classroom_to_job_gap_tested),
+      bilingualLine(task.how_to_use_with_course2skill),
+      h('p', {class: 'footnote'}, task.license_note),
+      h('a', {href: task.url, target: '_blank', rel: 'noopener noreferrer'}, task.source_repo_or_paper));
+  });
+  return details;
+}
+
+async function renderLibrary() {
+  const rev = ++libraryRevision;
+  if (!$('library').open) return;
+  await guarded(async () => {
+    const all = await libraryData();
+    if (rev !== libraryRevision) return;
+    const category = $('library-category').value, family = $('library-family').value;
+    const tasks = all.filter(task => (!category || task.category === category) &&
+      (!family || task.mapped_family_ids.includes(family)));
+    // Filtering links a named concept to these tasks, even before opening their descriptions.
+    if (family && tasks.length) recordExposure('cards', family);
+    mount($('library-rows'), tasks.length ? tasks.map(referenceCard) : 'No matching references.');
+  });
+}
+
+function renderPickers() {
+  const selected = $('bridge-picker').value, filter = $('library-family').value;
+  const options = () => state.families.map(f => h('option', {value: f.edge_id}, familyName(f.edge_id)));
+  mount($('bridge-picker'), options());
+  if (state.byId.has(selected)) $('bridge-picker').value = selected;
+  mount($('library-family'), h('option', {value: ''}, 'All families'), options());
+  $('library-family').value = filter;
+  renderBridge();
+}
+
+function renderScenarios(selected) {
+  const cnRows = domesticEnabled && domestic ? domestic.communication_drills : [];
+  mount($('role-scenario'), scenarios.map(s => h('option', {value: s.id}, humanize(s.id))),
+    cnRows.map(entry => h('option', {value: entry.id}, localText(entry.title))));
+  if (scenarios.some(s => s.id === selected) || cnRows.some(s => s.id === selected)) $('role-scenario').value = selected;
+}
+
+function renderDomestic() {
+  $('cn-planning').hidden = !domesticEnabled;
+  if (!domesticEnabled || !domestic) return;
+  mount($('cn-planning'), h('p', null, localText(domestic.scope)),
+    h('div', {class: 'calendar-grid'}, domestic.recruiting_calendar_radar.map(entry =>
+      h('article', {class: 'mini-card'}, h('h4', null, localText(entry.window)), h('p', null, localText(entry.target))))),
+    h('div', {class: 'button-row'}, domestic.communication_drills.map(entry =>
+      h('button', {class: 'btn', onclick: () => {
+        $('role-scenario').value = entry.id;
+        resetInterview();
+        $('role-message').focus();
+      }}, localText(entry.title)))));
+}
+
+async function chooseDomestic(enabled, launch = false) {
+  domesticEnabled = enabled;
+  $('cn-toggle').checked = enabled;
+  const selected = $('role-scenario').value;
+  if (enabled && !domestic) {
+    await guarded(async () => { domestic = await api('/api/overlays/cn_tech_quant_recruiting'); });
+    if (!domestic) domesticEnabled = $('cn-toggle').checked = false;
+  }
+  if (domesticEnabled !== enabled) return;
+  renderDomestic();
+  renderScenarios(launch && enabled ? domestic.communication_drills[0].id : selected);
+  resetInterview();
+  if (launch) { go('practice'); $('role-message').focus(); }
+}
+
+function setUiLanguage(language) {
+  state.uiLanguage = language;
+  $('ui-language').value = language;
+  document.documentElement.setAttribute('lang', language);
+  if (typeof applyInterfaceLocale === 'function') applyInterfaceLocale(language);
+  renderPickers();
+  renderLibrary();
+  renderDomestic();
+  renderScenarios($('role-scenario').value);
+  updateBrief();
+}
+
+function initBridge() {
+  $('ui-language').addEventListener('change', event => setUiLanguage(event.target.value));
+  $('bridge-add').addEventListener('click', () => {
+    const family = state.byId.get($('bridge-picker').value);
+    if (!family) return;
+    bridgeConcepts.set(family.course_concept.id, [family.edge_id]);
+    bridgeFamily = family.edge_id;
+    renderBridge();
+  });
+  $('bridge-clear').addEventListener('click', () => { bridgeConcepts.clear(); renderBridge(); });
+  $('bridge-debrief').addEventListener('click', () => revealBridge('debrief-panel'));
+  $('bridge-diagnose').addEventListener('click', () => go('diagnose'));
+  $('bridge-us').addEventListener('click', () => chooseDomestic(false, true));
+  $('bridge-cn').addEventListener('click', () => chooseDomestic(true, true));
+  $('cn-toggle').addEventListener('change', e => chooseDomestic(e.target.checked));
+  $('library').addEventListener('toggle', renderLibrary);
+  for (const id of ['library-category', 'library-family']) $(id).addEventListener('change', renderLibrary);
+}
+
 /* ---------------------------------------------------------------- handoff import */
 
 function renderAllowlist(fields) {
@@ -1959,7 +2166,10 @@ async function submitHandoff() {
     // language is. ui_language is kept on its own and never turns the terms on.
     const bilingual = handoff.bilingual_mode !== 'en_only';
     setBilingual(bilingual);
-    state.uiLanguage = handoff.ui_language;
+    bridgeConcepts.clear();
+    for (const c of accepted.concepts) bridgeConcepts.set(c.concept_id, c.edge_ids);
+    for (const id of accepted.unmapped_concept_ids) bridgeConcepts.set(id, []);
+    setUiLanguage(handoff.ui_language);
     // The overlay is optional. An explicit true or false is applied. An omitted field
     // leaves the current setting alone.
     const overlaySupplied = accepted.supplied_fields.includes('international_overlay_enabled');
@@ -1972,7 +2182,7 @@ async function submitHandoff() {
         `Applied to this tab: bilingual terms ${bilingual ? 'on' : 'off'}; international overlay ${
           overlaySupplied ? (state.overlay ? 'on' : 'off') : 'unchanged (not in the handoff)'}. You can change either at any time. `,
         h('span', {id: 'handoff-ui-language'},
-          `Interface language in the handoff: ${state.uiLanguage}. It is kept separately from bilingual terms, and this client's interface text is in English.`)),
+          `Interface language in the handoff: ${state.uiLanguage}. Glossary settings are separate.`)),
       accepted.concepts.length ? h('div', {class: 'stack-sm'},
         h('h4', null, 'Concepts with a graph path'),
         h('div', {class: 'chips'}, accepted.concepts.map((c) => h('span', {class: 'chip'}, c.concept_id))),
@@ -2012,9 +2222,247 @@ async function submitHandoff() {
 
 /* ---------------------------------------------------------------- start */
 
+const SESSION_LLM = 'course2skill.llm.session.v1';
+const PRESETS = {
+  OpenAI: ['https://api.openai.com/v1', 'gpt-4o-mini'],
+  DeepSeek: ['https://api.deepseek.com/v1', 'deepseek-flash'],
+  'Qwen (DashScope)': ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
+  'Moonshot Kimi': ['https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
+  'Zhipu GLM': ['https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus'],
+  OpenRouter: ['https://openrouter.ai/api/v1', 'openai/gpt-4o-mini'],
+  Gemini: ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash'],
+  'Local Ollama': ['http://localhost:11434/v1', 'qwen2.5'],
+  Custom: ['', ''],
+};
+const DEFAULT_SETTINGS = {provider: 'Server default'};
+let settings = DEFAULT_SETTINGS;
+function readProviderSettings(raw) {
+  const config = JSON.parse(raw);
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return DEFAULT_SETTINGS;
+  const {provider, url, model, key = ''} = config;
+  if (provider === 'Offline Coach' || provider === 'Server default') return {provider};
+  if (typeof provider !== 'string' || !Object.hasOwn(PRESETS, provider) ||
+      typeof url !== 'string' || !url.trim() || typeof model !== 'string' || !model.trim() ||
+      typeof key !== 'string' || (key && (url.includes(key) || model.includes(key)))) return DEFAULT_SETTINGS;
+  return {provider, url, model, key};
+}
+try { settings = readProviderSettings(sessionStorage.getItem(SESSION_LLM)); } catch (_) {}
+let serverAgent = {configured: false};
+let settingsRevision = 0;
+let debriefRevision = 0;
+let roleRevision = 0;
+let scenarios = [];
+let conversation = [];
+
+function providerHeaders(config = settings) {
+  if (config.provider === 'Server default') return {};
+  if (config.provider === 'Offline Coach') return {'X-LLM-Mode': 'offline'};
+  return {'X-LLM-Base-URL': config.url, 'X-LLM-Model': config.model, 'X-LLM-API-Key': config.key || ''};
+}
+
+function agentStatus() {
+  const server = settings.provider === 'Server default';
+  const live = server ? serverAgent.configured : settings.provider !== 'Offline Coach';
+  $('agent-status').textContent = live ? 'Live LLM Agent · ' + (server ? serverAgent.model : settings.model) : 'Offline Coach Agent';
+  $('agent-status').classList.toggle('online', live);
+}
+
+function formConfig() {
+  const provider = $('agent-provider').value;
+  if (!Object.hasOwn(PRESETS, provider)) return {provider};
+  const url = $('agent-url').value.trim();
+  const model = $('agent-model').value.trim();
+  const key = $('agent-key').value.trim();
+  if (!url || !model) throw new Error('Enter a base URL and a model ID.');
+  if (key && (url.includes(key) || model.includes(key))) throw new Error('Keep the credential in the API key field.');
+  return {provider, url, model, key};
+}
+
+function fillProvider(config) {
+  const enabled = Object.hasOwn(PRESETS, config.provider);
+  $('agent-provider').value = config.provider;
+  const [url, model] = enabled ? PRESETS[config.provider] : ['', ''];
+  $('agent-url').value = config.url ?? url;
+  $('agent-model').value = config.model ?? model;
+  $('agent-key').value = config.key || '';
+  for (const id of ['agent-url', 'agent-model', 'agent-key']) $(id).disabled = !enabled;
+  $('agent-test').disabled = config.provider === 'Offline Coach';
+  settingsRevision++;
+  $('agent-test-result').textContent = '';
+}
+
+async function testProvider() {
+  const rev = ++settingsRevision;
+  const result = $('agent-test-result');
+  result.textContent = 'Connecting…';
+  try {
+    const data = await api('/api/agent/test-connection', {}, providerHeaders(formConfig()));
+    if (rev === settingsRevision) result.textContent = 'Connected to ' + data.model + '.';
+  } catch (error) {
+    if (rev === settingsRevision) result.textContent = error.message;
+  }
+}
+
+function saveProvider() {
+  try {
+    const config = formConfig();
+    sessionStorage.setItem(SESSION_LLM, JSON.stringify(config));
+    settings = config;
+  } catch (error) {
+    $('agent-test-result').textContent = error.message;
+    return;
+  }
+  settingsRevision++;
+  agentStatus();
+  renderDebrief();
+  resetInterview();
+  closeDrawers();
+}
+
+function toolTrace(trace) {
+  return h('details', {class: 'agent-trace'}, h('summary', null, term('coach_trace', 'Tool Trace')),
+    trace.map(entry => h('details', null, h('summary', null, entry.tool + ' · ' + entry.source),
+      h('pre', null, JSON.stringify(entry.result, null, 2)))));
+}
+
+function renderDebrief() {
+  ++debriefRevision;
+  const panel = $('debrief-panel');
+  const family = state.byId.get(state.selected);
+  panel.hidden = !family;
+  panel.replaceChildren();
+  if (!family) return;
+  const drill = state.drill;
+  const scored = drill?.cases.find(c => c.skill_family === family.edge_id && drill.marks[c.pair_id]?.feedback);
+  const locked = drill?.pending || drill?.stage === 'administer' ||
+    (drill?.cases.some(c => c.skill_family === family.edge_id) && !scored);
+  panel.append(h('h3', null, term('debrief', 'Engineering diagnosis debrief')));
+  if (locked) {
+    panel.append(h('p', {class: 'notice'}, 'Finish submitting this diagnostic item first so uncued scoring stays uncontaminated.'));
+    return;
+  }
+  const history = [];
+  const answer = h('div', {class: 'stack', 'aria-live': 'polite'});
+  const input = h('textarea', {id: 'debrief-input', rows: 4, maxlength: 4000,
+    placeholder: 'What changed in production? How would you adapt the method and verify the result?'});
+  const button = h('button', {class: 'btn primary', onclick: submit}, scored ? 'Debrief diagnosis' : 'Debrief in cued practice');
+  panel.append(h('label', {for: 'debrief-input'}, 'Your practice diagnosis'), input,
+    h('p', {class: 'footnote'}, 'Write a new diagnosis of this public case. Live mode sends this practice text to your provider.'),
+    button, answer);
+  async function submit() {
+    const text = input.value.trim();
+    if (!text) { input.focus(); return; }
+    const rev = ++debriefRevision;
+    const current = () => rev === debriefRevision;
+    recordExposure('cards', family.edge_id);
+    button.disabled = true;
+    mount(answer, 'Reviewing your diagnosis…');
+    await guarded(async () => {
+      const result = await api('/api/agent/debrief', {family_id: family.edge_id, user_diagnosis: text,
+        battery_id: scored ? drill.batteryId : null, scored_case_handle: scored?.case_id || null,
+        ui_language: state.uiLanguage, cued_practice: !scored, history: history.slice(-12),
+        bilingual_mode: $('toggle-bilingual').checked ? 'en_with_zh_glossary' : 'en_only'}, providerHeaders());
+      if (!current()) return;
+      history.push({role: 'user', content: text}, {role: 'assistant',
+        content: (result.reply + ' ' + result.socratic_follow_up).slice(0, 4000)});
+      if (input.value.trim() === text) input.value = '';
+      mount(answer, h('p', null, result.reply), RUBRIC.map(d => {
+        const feedback = result.dimension_feedback[d];
+        return h('div', {class: 'dimension'}, h('strong', null, term(d)),
+          feedback.strong_points.length ? 'Mentioned: ' + feedback.strong_points.join(', ') : null,
+          feedback.to_develop.length ? 'Develop: ' + feedback.to_develop.join(', ') : null,
+          scored && feedback.anchor ? h('span', {class: 'anchor'}, feedback.anchor) : null);
+      }), h('p', {class: 'quote'}, result.socratic_follow_up),
+      result.legal_notice ? h('div', {class: 'notice legal'}, result.legal_notice) : null,
+      h('p', {class: 'footnote'}, humanize(result.next_step.decision_type) + ' · ' +
+        humanize(result.next_step.decision) + '. ' + result.next_step.basis), toolTrace(result.tool_trace));
+    }, current);
+    if (current()) {
+      button.disabled = false;
+      if (answer.textContent === 'Reviewing your diagnosis…') answer.replaceChildren();
+    }
+  }
+}
+
+function invalidateInterview() {
+  roleRevision++;
+  $('role-send').disabled = false;
+}
+
+function resetInterview() {
+  invalidateInterview();
+  conversation = [];
+  $('role-turns').replaceChildren();
+  $('role-message').value = '';
+  updateBrief();
+}
+
+function updateBrief() {
+  const id = $('role-scenario').value;
+  const cn = domesticEnabled && domestic?.communication_drills.find(s => s.id === id);
+  const item = cn ? {brief: localText(cn.scenario)} : scenarios.find(s => s.id === id);
+  $('role-brief').textContent = item?.brief || '';
+  $('role-brief-notice').textContent = item?.legal_notice || '';
+  $('role-brief-notice').hidden = !item?.legal_notice;
+}
+
+async function sendInterview() {
+  const input = $('role-message');
+  const text = input.value.trim();
+  if (!text) { input.focus(); return; }
+  const revision = ++roleRevision;
+  const current = () => revision === roleRevision;
+  $('role-send').disabled = true;
+  await guarded(async () => {
+    const result = await api('/api/agent/roleplay', {scenario_id: $('role-scenario').value,
+      ui_language: state.uiLanguage, persona: $('role-persona').value, user_message: text, history: conversation.slice(-12),
+      directness: state.coach.directness, formality: state.coach.formality, international_overlay: state.overlay}, providerHeaders());
+    if (!current()) return;
+    if (input.value.trim() === text) input.value = '';
+    conversation.push({role: 'user', content: text}, {role: 'assistant', content: result.stakeholder_reply});
+    const side = result.coaching_feedback;
+    const list = items => h('ul', {class: 'gap-list'}, items.map(t => h('li', null, t)));
+    $('role-turns').append(h('article', {class: 'role-turn stack-sm'}, h('strong', null, 'You'), h('p', {'data-verbatim': true}, text),
+      h('strong', null, humanize($('role-persona').value)), h('p', {class: 'quote'}, result.stakeholder_reply),
+      h('aside', {class: 'agent-sidebar stack-sm'}, h('h4', null, 'Coaching feedback'),
+        side.strengths.length ? [h('strong', null, 'What worked'), list(side.strengths)] : null,
+        h('strong', null, 'Sharper phrasing'), h('p', null, side.sharper_phrasing),
+        h('strong', null, 'Clarity checks'), list(side.clarity_checks), h('small', null, side.assessment_scope)),
+      result.legal_notice ? h('div', {class: 'notice legal'}, result.legal_notice) : null,
+      copyButton([result.stakeholder_reply, ...side.strengths, side.sharper_phrasing, ...side.clarity_checks,
+        side.assessment_scope].join('\n'), {legalNotice: result.legal_notice})));
+  }, current);
+  if (current()) $('role-send').disabled = false;
+}
+
+function initAgent() {
+  agentStatus();
+  // Unloading discards the tab-local diagnostic answers. Release that tab's lock
+  // while preserving its scored commitments and recorded practice exposures.
+  window.addEventListener('pagehide', event => {
+    if (!event.persisted && state.drill?.batteryId && navigator.sendBeacon) {
+      navigator.sendBeacon('/api/battery/close', new Blob([JSON.stringify({battery_id: state.drill.batteryId})],
+        {type: 'application/json'}));
+    }
+  });
+  $('agent-status').addEventListener('click', () => { fillProvider(settings); openDrawer('drawer-agent'); });
+  $('agent-provider').addEventListener('change', event => fillProvider({provider: event.target.value}));
+  for (const id of ['agent-url', 'agent-model', 'agent-key']) $(id).addEventListener('input', () => {
+    settingsRevision++;
+    $('agent-test-result').textContent = '';
+  });
+  $('agent-test').addEventListener('click', testProvider);
+  $('agent-save').addEventListener('click', saveProvider);
+  $('role-send').addEventListener('click', sendInterview);
+  $('role-reset').addEventListener('click', resetInterview);
+  for (const id of ['role-scenario', 'role-persona']) $(id).addEventListener('change', resetInterview);
+}
+
 async function init() {
+  initAgent();
+  initBridge();
   for (const el of document.querySelectorAll('[data-term]')) {
-    if (ZH[el.dataset.term]) el.append(h('span', {class: 'zh', lang: 'zh-CN'}, ZH[el.dataset.term]));
+    if (ZH[el.dataset.term]) el.append(h('span', {class: 'zh', lang: 'zh-CN', 'data-alternate': el.textContent}, ZH[el.dataset.term]));
   }
   $('col-concept').dataset.heading = 'Course concept';
   $('col-skill').dataset.heading = 'Industry skill';
@@ -2060,10 +2508,17 @@ async function init() {
   }
 
   await guarded(async () => {
-    const [graph, pairs, templates] = await Promise.all([
-      api('/api/graph'), api('/api/diagnostic-pairs'), api('/api/comm/templates')]);
+    const [graph, pairs, templates, status] = await Promise.all([
+      api('/api/graph'), api('/api/diagnostic-pairs'), api('/api/comm/templates'),
+      api('/api/agent/status').catch(() => ({configured: false}))]);
+    serverAgent = status;
+    agentStatus();
+    scenarios = templates.scenarios || [];
+    mount($('role-scenario'), scenarios.map(s => h('option', {value: s.id}, humanize(s.id))));
+    resetInterview();
     state.families = graph.skill_families;
     state.byId = new Map(graph.skill_families.map((f) => [f.edge_id, f]));
+    renderPickers();
     state.roleNote = graph.role_relevance_note;
     state.caseCount = pairs.case_count;
     state.templates = templates.templates;

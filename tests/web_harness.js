@@ -112,6 +112,8 @@ function scriptedServer() {
       observation_checklist: null}))}};
   };
   server.routes = {
+    '/api/agent/status': () => ({data: {configured: false, model: null, host: null}}),
+    '/api/battery/close': () => ({data: {closed: true}}),
     '/api/graph': () => ({data: {skill_families: FAMILIES, role_relevance_note: 'note',
       sources: [{taxonomy_reference: 'ref'}]}}),
     '/api/diagnostic-pairs': () => ({data: {case_count: 2, items_per_case: 2, total_items: 4}}),
@@ -201,6 +203,7 @@ function createTab(shared, protocol = 'http:') {
     listeners: (type) => (windowListeners[type] || []).length,
   };
   const getItem = (key) => (shared.storage.has(key) ? shared.storage.get(key) : null);
+  const session = new Map();
   const context = vm.createContext({
     console, URL, setTimeout,
     navigator: {clipboard: {writeText: async (text) => {
@@ -228,6 +231,8 @@ function createTab(shared, protocol = 'http:') {
       matchMedia: (query) => ({matches: query.includes('dark') && shared.systemDark, addEventListener() {}}),
     },
     location: {hash: '', protocol},
+    sessionStorage: {getItem: key => session.get(key) ?? null, setItem: (key, value) => session.set(key, value),
+      removeItem: key => session.delete(key)},
     localStorage: {
       get length() { return shared.storage.size; },
       key: (index) => [...shared.storage.keys()][index] ?? null,
@@ -250,7 +255,7 @@ function createTab(shared, protocol = 'http:') {
     fetch: async (path, init) => {
       const body = init && init.body ? JSON.parse(init.body) : null;
       const route = path.split('?')[0];
-      server.calls.push({route, body});
+      server.calls.push({route, body, headers: init?.headers || {}});
       if (server.offline) throw new TypeError('Failed to fetch');
       const reply = await server.routes[route](body);
       const status = reply.status || 200;
@@ -782,6 +787,160 @@ async function checkRequestRevisions() {
   assert.doesNotMatch(el('coach-result').textContent, /obsolete/);
 }
 
+async function checkCoachAgents() {
+  const shared = createShared();
+  const tab = createTab(shared);
+  const {el, run, server} = tab;
+  tab.load();
+  await tick();
+  assert.equal(el('agent-status').textContent, 'Offline Coach Agent');
+  for (const stored of [null, 'DeepSeek', [], {provider: 'constructor'}, {provider: 'Custom', url: 4},
+    {provider: 'Gemini', url: 'https://example.test', model: 'test', key: []}]) {
+    const restored = run('readProviderSettings(' + JSON.stringify(JSON.stringify(stored)) + ')');
+    assert.equal(restored.provider, 'Server default');
+  }
+  run("fillProvider({provider: 'OpenAI'})");
+  el('agent-key').value = 'mock-tab-only';
+  run('saveProvider()');
+  assert.match(el('agent-status').textContent, /Live LLM Agent/);
+  assert.ok(run("sessionStorage.getItem('course2skill.llm.session.v1')").includes('mock-tab-only'));
+  assert.ok(!JSON.stringify([...shared.storage]).includes('mock-tab-only'));
+  assert.equal(createTab(shared).run("sessionStorage.getItem('course2skill.llm.session.v1')"), null);
+  server.routes['/api/agent/test-connection'] = () => ({data: {model: 'mock', ok: true}});
+  await run('testProvider()');
+  assert.match(el('agent-test-result').textContent, /Connected to mock/);
+
+  const pending = [];
+  server.routes['/api/agent/roleplay'] = body => new Promise(resolve => pending.push({body, resolve}));
+  el('role-scenario').value = 'logging_schema_migration';
+  el('role-persona').value = 'staff_ds';
+  el('role-message').value = 'An initial response.';
+  const obsolete = run('sendInterview()');
+  run('resetInterview()');
+  el('role-message').value = 'What about OPT?';
+  const current = run('sendInterview()');
+  const reply = message => ({data: {stakeholder_reply: message, coaching_feedback: {
+    strengths: ['Clear ask'], sharper_phrasing: 'I will confirm the date.', clarity_checks: ['Who owns it?'],
+    assessment_scope: 'Accent & native-ness are NEVER graded.'}, legal_notice: OVERLAY.legal_notice}});
+  pending[1].resolve(reply('current turn'));
+  await current;
+  pending[0].resolve(reply('obsolete turn'));
+  await obsolete;
+  assert.doesNotMatch(el('role-turns').textContent, /obsolete/);
+  assert.match(el('role-turns').textContent, /current turn/);
+  assert.match(el('role-turns').textContent, /Accent & native-ness/);
+  buttons(el('role-turns'), 'Copy Template')[0].click();
+  await tick();
+  assert.ok(tab.clipboard.at(-1).endsWith(OVERLAY.legal_notice));
+  el('role-message').value = 'Next turn';
+  const next = run('sendInterview()');
+  assert.deepEqual(plain(pending[2].body.history.map(t => t.content)), ['What about OPT?', 'current turn']);
+  pending[2].resolve(reply('next answer'));
+  await next;
+  assert.equal(server.calls.at(-1).headers['X-LLM-API-Key'], 'mock-tab-only');
+  const delayed = [];
+  server.routes['/api/agent/debrief'] = body => new Promise(resolve => delayed.push({body, resolve}));
+  run("selectFamily('fam_a')");
+  el('debrief-input').value = 'A fresh practice diagnosis.';
+  buttons(el('debrief-panel'), 'Debrief in cued practice')[0].click();
+  assert.equal(delayed[0].body.cued_practice, true);
+  assert.ok(stored(shared).cards.includes('fam_a'));
+  await run('startBattery()');
+  delayed[0].resolve({data: {reply: 'obsolete diagnosis'}});
+  await tick();
+  assert.match(el('debrief-panel').textContent, /Finish submitting/);
+  assert.doesNotMatch(el('debrief-panel').textContent, /obsolete diagnosis/);
+  assert.equal(buttons(el('debrief-panel'), 'Debrief').length, 0);
+  for (let i = 0; i < 4; i++) await run("commitItem('local answer')");
+  server.routes['/api/drill/evaluate'] = () => ({data: {
+    dimensions: Object.fromEntries(['concept_selection','assumption_diagnosis','method_adaptation','verification']
+      .map(d => [d, {score: 0, anchor: d, follow_up: 'What next?'}])), near_key_points: []}});
+  await run('scoreCase(state.drill.cases[0])');
+  el('debrief-input').value = 'After scoring.';
+  buttons(el('debrief-panel'), 'Debrief diagnosis')[0].click();
+  assert.equal(delayed[1].body.scored_case_handle, handle(1, 0));
+  assert.equal(delayed[1].body.cued_practice, false);
+  delayed[1].resolve({data: {reply: 'Grounded diagnosis', socratic_follow_up: 'Which check?',
+    dimension_feedback: Object.fromEntries(['concept_selection','assumption_diagnosis','method_adaptation','verification']
+      .map(d => [d, {strong_points: [], to_develop: [d], anchor: d}])),
+    next_step: {decision_type: 'probe', decision: 'classroom_concept_probe', basis: 'Illustrative'},
+    tool_trace: [{tool: 'score_4dim_rubric', source: 'coach', result: {basis: 'Practice'}}]}});
+  await tick();
+  assert.match(el('debrief-panel').textContent, /Which check/);
+  assert.match(el('debrief-panel').textContent, /Tool Trace/);
+  assert.ok(server.calls.filter(c => !c.route.startsWith('/api/agent/')).every(c => !c.headers['X-LLM-API-Key']));
+}
+
+function checkInterfaceLocale() {
+  const attributes = {placeholder: 'Write your answer.'};
+  const text = {nodeType: 3, data: 'Explore the transfer graph'};
+  const root = {
+    nodeType: 1, tagName: 'LABEL', childNodes: [text], dataset: {},
+    matches: () => false, closest: () => null,
+    hasAttribute: key => Object.hasOwn(attributes, key),
+    getAttribute: key => attributes[key], setAttribute: (key, value) => { attributes[key] = value; },
+  };
+  text.parentElement = root;
+  const context = vm.createContext({document: {documentElement: root}, ZH: {},
+    MutationObserver: class { disconnect() {} observe() {} }});
+  const locale = require('path').join(__dirname, '../web/locale-zh.js');
+  vm.runInContext(fs.readFileSync(locale, 'utf8'), context);
+  vm.runInContext("applyInterfaceLocale('zh-CN')", context);
+  assert.equal(text.data, '探索迁移图谱');
+  assert.equal(attributes.placeholder, '写下你的答案。');
+  vm.runInContext("applyInterfaceLocale('en-US')", context);
+  assert.equal(text.data, 'Explore the transfer graph');
+  assert.equal(attributes.placeholder, 'Write your answer.');
+}
+
+async function checkClassroomBridge() {
+  const shared = createShared();
+  const tab = createTab(shared);
+  const {el, run, server} = tab;
+  server.routes['/api/benchmarks/open-source'] = () => ({data: {tasks: [{
+    id: 'fixture', name: 'External reference', mapped_family_ids: ['fam_a'], category: 'industry_transfer_benchmark',
+    classroom_to_job_gap_tested: {en: 'Discussion', zh: '任务讨论'}, how_to_use_with_course2skill: {en: 'Check', zh: '检查'},
+    license_note: 'Upstream terms', url: 'https://example.org', source_repo_or_paper: 'Source',
+  }]}});
+  const domestic = JSON.parse(fs.readFileSync(require('path').join(__dirname,
+    '../community/overlays/cn_tech_quant_recruiting.json'), 'utf8'));
+  server.routes['/api/overlays/cn_tech_quant_recruiting'] = () => ({data: domestic});
+  tab.load();
+  await tick();
+  el('bridge-picker').value = 'fam_a';
+  el('bridge-add').click();
+  assert.match(el('bridge-selected').textContent, /fam_a_concept/);
+  assert.deepEqual(plain(run('exposureHistory().assumption_delta_cards')), []);
+  el('library').open = true;
+  await run('renderLibrary()');
+  assert.match(el('library-rows').textContent, /External reference/);
+  assert.doesNotMatch(el('library-rows').textContent, /Discussion/);
+  assert.deepEqual(plain(run('exposureHistory().assumption_delta_cards')), []);
+  el('library-category').value = 'socratic_tutoring_dataset';
+  await run('renderLibrary()');
+  assert.match(el('library-rows').textContent, /No matching/);
+  el('library-category').value = '';
+  await run('renderLibrary()');
+  const details = el('library-rows').children[0];
+  details.open = true;
+  details.listeners.toggle[0]();
+  assert.match(details.textContent, /Discussion/);
+  assert.deepEqual(plain(run('exposureHistory().assumption_delta_cards')), ['fam_a']);
+  run("setUiLanguage('zh-CN')");
+  assert.equal(el('toggle-bilingual').checked, false);
+  await run('chooseDomestic(true, true)');
+  assert.equal(el('role-scenario').value, 'cn_metric_discrepancy');
+  assert.match(el('role-brief').textContent, /口径|DAU/);
+  assert.match(el('cn-planning').textContent, /暑期实习/);
+  await run('chooseDomestic(false)');
+  assert.equal(el('cn-planning').hidden, true);
+  assert.doesNotMatch(el('role-scenario').textContent, /数分/);
+  run("startBattery()");
+  await tick();
+  await run("revealBridge('debrief-panel')");
+  assert.equal(run("state.selected"), null);
+}
+
 async function main() {
   const out = {};
   if (await singleTab(out)) {
@@ -791,6 +950,9 @@ async function main() {
     await themeToggle(out);
     await flagship(out);
     await checkRequestRevisions();
+    await checkCoachAgents();
+    checkInterfaceLocale();
+    await checkClassroomBridge();
   }
   return out;
 }
