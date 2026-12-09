@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "registry_id": "course2skill_public_concept_ids",
   "registry_version": "1.0.0",
-  "description": "Every canonical public concept ID that a concept handoff may carry: the three flagship Course2Skill course concepts and the sixteen SyllabusGuard community glossary IDs. An identifier outside this list is rejected, whatever its shape.",
+  "description": "The public handoff accepts three Course2Skill-origin IDs and sixteen SyllabusGuard community glossary IDs. Six of these concepts anchor local skill families.",
   "crosswalk_status": "maintainer_reviewed",
   "crosswalk_note": "A crosswalk entry records topical relevance of a public concept to a local skill family. It is not evidence of transfer, mastery, or readiness. A registered concept with no skill family is accepted and reported as unmapped.",
   "concepts": [
@@ -87,8 +87,8 @@
       "id": "bayes_theorem",
       "source": "syllabusguard_glossary",
       "source_catalog": "probability_ds_zh_en",
-      "skill_families": [],
-      "rationale": "Bayesian updating has no local skill family yet."
+      "skill_families": ["bayes_to_decision_thresholding"],
+      "rationale": "Live fraud prevalence changes the posterior risk used to compare the cost of blocking and allowing a transaction."
     },
     {
       "id": "p_value",
@@ -108,8 +108,8 @@
       "id": "bias_variance",
       "source": "syllabusguard_glossary",
       "source_catalog": "probability_ds_zh_en",
-      "skill_families": ["linalg_svd_to_stable_ml_preprocessing"],
-      "rationale": "Regularizing an ill-conditioned fit trades variance for bias in this family's remedy."
+      "skill_families": ["bias_variance_to_temporal_shift_validation"],
+      "rationale": "Forward validation estimates the prediction error of different regularization strengths when the forecast population changes."
     },
     {
       "id": "eigenvalues_pca",
@@ -129,8 +129,8 @@
       "id": "mle",
       "source": "syllabusguard_glossary",
       "source_catalog": "probability_ds_zh_en",
-      "skill_families": [],
-      "rationale": "Likelihood estimation has no local skill family yet."
+      "skill_families": ["mle_to_censored_and_misspecified_modeling"],
+      "rationale": "Censored follow-up changes each account's likelihood contribution and model misspecification changes uncertainty estimates."
     },
     {
       "id": "multicollinearity",

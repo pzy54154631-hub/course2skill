@@ -11,6 +11,8 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import nct, t
 
+from course2skill.graph_engine import GraphEngine
+
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE / "sample_transfer_pilot_schema.csv"
 ARMS = ("assumption_delta_drill", "classroom_concept_review")
@@ -81,9 +83,7 @@ def analyze(path, seed):
     assignments = allocation([r["learner_id"] for r in rows], seed)
     counts = Counter(assignments.values())
     outcomes = {stage: {a: [] for a in ARMS} for stage in ("immediate", "delayed")}
-    # Use a common, prospectively fixed battery in both arms. The three public seed
-    # families alone are insufficient for training plus two independent unseen tests
-    # unless each is reserved for one stage.
+    # Use the same prespecified family in both arms at each stage.
     for stage in ("practice", "immediate", "delayed"):
         families = {r[stage + "_family"] for r in rows}
         if len(families) != 1 or not next(iter(families)).strip():
@@ -127,6 +127,7 @@ def main():
         print(json.dumps(allocation(args.roster.read_text(encoding="utf-8").splitlines(), args.seed), indent=2))
         return
     result = {"arms": ARMS, "scheduled_minutes_per_arm": 20,
+              "candidate_families": list(GraphEngine().edges),
               "protocol": "Lock roster, seed and item families before assignment. Withhold feedback during "
                           "assessment. Blind rubric raters to arm. Primary endpoint is uncued transfer on an "
                           "unseen family at day 14. Immediate unseen-family transfer is secondary/exploratory. "
@@ -134,7 +135,26 @@ def main():
                           "including those lost to follow-up. Analyze by assignment with Welch intervals.",
               "power_planning_assumptions": power_plan(effect=args.effect),
               "analysis": analyze(args.data, args.seed)}
-    print(json.dumps(result, indent=2))
+    report = json.dumps(result, indent=2)
+    if args.data == TEMPLATE and result["analysis"]["status"] == "design_only":
+        directory = HERE / "reports"
+        directory.mkdir(exist_ok=True)
+        (directory / "randomized_eval_design.json").write_text(report + "\n", encoding="utf-8", newline="\n")
+        plan = result["power_planning_assumptions"]
+        lines = ["# Prospective randomized transfer study", "",
+                 "Design only. The pilot template contains zero observed learners.", "",
+                 "Both arms receive 20 minutes of practice. Compare assumption-delta drills with classroom concept review.",
+                 result["protocol"], "", "## Eligible skill families", "",
+                 "Choose three distinct families before assignment, one each for practice, immediate assessment "
+                 "and delayed assessment. Use the same selection in both arms.", "",
+                 *(f"- `{family}`" for family in result["candidate_families"]),
+                 "", "## Sample size assumptions", "",
+                 f"At a standardized effect of {args.effect:g}, two-sided alpha {plan['alpha']:g} and "
+                 f"{plan['target_power']:.0%} power, the design requires {plan['analyzable_per_arm']} analyzable "
+                 f"learners per arm. Allowing {plan['assumed_attrition']:.0%} attrition gives a recruitment "
+                 f"target of {plan['randomize_per_arm']} per arm."]
+        (directory / "randomized_eval_design.md").write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print(report)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,8 @@ GRAPH = DATA_ROOT / "community/transfer_graph/appm_ds_skills.json"
 
 
 @pytest.mark.parametrize(("query", "count"), [
-    ("STAT3400", 2), ("appm-2360", 1), ("hypothesis_testing_power", 1),
+    ("STAT3400", 3), ("appm-2360", 1), ("hypothesis_testing_power", 1),
+    ("Probability Theory", 1), ("APPM-4520", 1), ("CSCI3022", 1),
     ("Taylor Error Bounds", 1), ("SVD", 1), ("ion", 0), ("unmapped", 0), ("", 0)])
 def test_lookup(query, count):
     engine = GraphEngine()
@@ -50,30 +51,35 @@ def test_graph_rejects_structural_and_semantic_errors(monkeypatch, mutation):
 
 FLAGSHIP = {"hypothesis_testing_power": "stat_testing_to_ab_experimentation",
             "svd_conditioning_projection": "linalg_svd_to_stable_ml_preprocessing",
-            "gradients_taylor_approximation": "calc_gradients_to_optimization_diagnostics"}
+            "gradients_taylor_approximation": "calc_gradients_to_optimization_diagnostics",
+            "bayes_theorem": "bayes_to_decision_thresholding",
+            "mle": "mle_to_censored_and_misspecified_modeling",
+            "bias_variance": "bias_variance_to_temporal_shift_validation"}
 CROSSWALK = {
     "stat_testing_to_ab_experimentation": ["p_value", "confidence_interval", "central_limit_theorem"],
     "linalg_svd_to_stable_ml_preprocessing": [
         "eigenvalues_pca", "multicollinearity", "orthogonality_projection", "linear_independence",
-        "rank_nullity", "bias_variance"],
+        "rank_nullity"],
     "calc_gradients_to_optimization_diagnostics": ["chain_rule_multivariable", "taylor_remainder"]}
-UNMAPPED = ["epsilon_delta", "office_hours_etiquette", "phase_plane_stability", "bayes_theorem", "mle"]
+UNMAPPED = ["epsilon_delta", "office_hours_etiquette", "phase_plane_stability"]
 
 
 def test_public_concept_registry_holds_exactly_the_nineteen_canonical_ids():
     engine = GraphEngine()
     registry = engine.registry
-    glossary = [c for ids in CROSSWALK.values() for c in ids] + UNMAPPED
-    assert len(registry.ids) == 19 and set(registry.ids) == set(FLAGSHIP) | set(glossary)
+    mapped = set(FLAGSHIP).union(*CROSSWALK.values())
+    assert len(mapped) == 16 and set(registry.ids) == mapped | set(UNMAPPED)
+    assert set(engine.edges) == set(FLAGSHIP.values())
     assert registry.registry_version == "1.0.0" and registry.crosswalk_status == "maintainer_reviewed"
     by_source = {c.id: c.source for c in registry.concepts}
-    assert {i for i, s in by_source.items() if s == "course2skill_transfer_graph"} == set(FLAGSHIP)
-    assert {i for i, s in by_source.items() if s == "syllabusguard_glossary"} == set(glossary)
-    assert len(glossary) == 16
+    local_ids = {"hypothesis_testing_power", "svd_conditioning_projection", "gradients_taylor_approximation"}
+    assert {i for i, s in by_source.items() if s == "course2skill_transfer_graph"} == local_ids
+    assert {i for i, s in by_source.items() if s == "syllabusguard_glossary"} == set(registry.ids) - local_ids
 
     for concept_id, edge_id in FLAGSHIP.items():
         assert engine.concept_edges(concept_id) == [edge_id]
         assert engine.edges[edge_id].course_concept.id == concept_id
+        assert [hit["edge_id"] for hit in engine.map_course(concept_id)] == [edge_id]
     for edge_id, concept_ids in CROSSWALK.items():
         for concept_id in concept_ids:
             assert engine.concept_edges(concept_id) == [edge_id]
@@ -104,6 +110,16 @@ def test_registry_rejects_inconsistent_crosswalks(tmp_path, mutation):
     with pytest.raises((ValueError, ValidationError)):
         GraphEngine(registry_path=path)
     assert load_registry().ids == GraphEngine().registry.ids
+
+
+def test_published_graph_links_every_family_and_audits_blocked_labels():
+    pairs = GraphEngine().pairs
+    for edge in read_json(GRAPH)["skill_families"]:
+        assert edge["diagnostic_pair_ids"] == [pid for pid, pair in pairs.items()
+                                               if pair["skill_family"] == edge["edge_id"]]
+        if edge["edge_id"] == "bayes_to_decision_thresholding":
+            assert any("pass-through sample of flagged transactions" in p
+                       for p in edge["industry_skill"]["external_prerequisites"])
 
 
 def test_unlinked_pair_rejected(monkeypatch):

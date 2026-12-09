@@ -21,7 +21,7 @@ course2skill/
 │   └── public_concept_handoff.schema.json    # Strict allowlist mirror for optional import from SyllabusGuard
 ├── community/
 │   ├── transfer_graph/
-│   │   └── appm_ds_skills.json               # Already created: 3 flagship APPM/DS far-transfer families w/ 5-tuple assumption_delta[]
+│   │   └── appm_ds_skills.json               # 6 flagship APPM/DS far-transfer families with 5-tuple assumption_delta[]
 │   └── overlays/
 │       └── intl_us_recruiting.json           # Already created: Optional International Overlay (Aug-Oct calendar, CPT/OPT Q&A, STAR/outreach)
 ├── src/
@@ -44,7 +44,7 @@ course2skill/
 │   └── app.js                                # Interactive Transfer Graph Explorer, Assumption-Delta Cards, Uncued Drill Sandbox, Near/Far Gap Plot, Intl Overlay Toggle
 ├── eval/
 │   ├── datasets/
-│   │   ├── transfer_diagnostic_pairs.json    # Already created: matched Near vs Uncued Far pairs across 3 APPM/DS skill families
+│   │   ├── transfer_diagnostic_pairs.json    # 6 matched classroom and applied pairs across 6 APPM/DS skill families
 │   │   └── synthetic_transfer_logs.json      # Held-out learner trajectories for Near/Far PFA vs single-context baseline benchmark
 │   ├── run_transfer_benchmark.py             # Compares single-context PFA vs context-specific Near/Far PFA; reports Delta_transfer CIs & order-effect checks
 │   ├── run_randomized_eval_design.py         # Power calculation + randomized drill-vs-concept-review analysis pipeline (zero fake pilot data!)
@@ -77,10 +77,13 @@ Grounded in the classic **Barnett & Ceci (2002) Near/Far Transfer Taxonomy**—d
     `(textbook_assumption, production_violation, detection_method, consequence, justified_response)`
   - Every edge carries `transfer_type` (`near | far`), `diagnostic_pair_ids[]`, cited `evidence[]`, and `status` (`proposed | expert_reviewed | empirically_tested`).
   - Explicitly distinguishes **role relevance** from **employment readiness** (never outputs fake "78% job-ready" scores!).
-- **v1 Scope — 3 Flagship APPM/DS Skill Families** (pre-seeded in `community/transfer_graph/appm_ds_skills.json`):
+- **Six flagship APPM/DS skill families** are defined in `community/transfer_graph/appm_ds_skills.json`.
   1. **Hypothesis Testing & Power (`STAT 3100/3400`) $\to$ Online Experimentation Diagnosis (`DS`)**: fixed-horizon i.i.d. $\to$ peeking, SRM (Sample Ratio Mismatch), clustered users; distinguishing invalid inference from underpowered experiments.
   2. **SVD, Conditioning & Projection (`APPM 2360`) $\to$ Stable Estimation & Leakage-Safe Preprocessing (`DS / MLE`)**: exact full-rank static matrices $\to$ near-collinearity/condition number & fit-before-split PCA/scaler data leakage.
   3. **Multivariable Gradients & Taylor Error (`APPM 1350/2350`) $\to$ Optimization Stability & Heavy-Tail Diagnostics (`MLE / Quant`)**: globally smooth deterministic functions $\to$ high-variance stochastic gradients, unscaled features & local linearization breakdown under market/tail shocks.
+  4. **Bayes’ Rule → Cost-Sensitive Fraud Decisions.** Reconstruct alert precision at live prevalence and choose a blocking threshold from the costs of false blocks and missed fraud.
+  5. **Maximum Likelihood Estimation → Survival Modeling.** Include active subscriptions in the likelihood and check the fitted hazard against renewal-day cancellations.
+  6. **Bias–Variance Tradeoff → Time-Series Validation.** Compare model capacity at historical forecast origins with mature outcomes and check performance after demand shifts.
 - **External Skill Gap Detection:** When an `IndustrySkill` lists evidenced `external_prerequisites[]` outside standard math/stat syllabi (e.g., SQL event aggregation, `scikit-learn` Pipeline cross-validation), `Course2Skill` surfaces them transparently as external prerequisites rather than pretending coursework covers them.
 
 ### 2.2 Measuring the Classroom-to-Industry Transfer Gap ($\Delta_{\text{transfer}}$)
@@ -110,8 +113,8 @@ $$\operatorname{EVSI}(d) = \min_a \mathbb{E}_b L(a, z) - \mathbb{E}_o\!\left[\mi
 
 - **Curb-Cut Universal Core (Usable by ALL US Undergrads in English-only mode):**
   1. **Technical Interview Follow-Up Drill:** Socratic deep-dive testing whether the student can defend assumptions under live interviewer pushback.
-  2. **Decision-First Non-Technical Stakeholder Explanation:** Coaches leading with the decision (*"Do not ship yet; the lift may be noise from SRM"*) followed by concise evidence.
-  3. **Workplace Standup & PR Review / Polite Disagreement:** Coaches crisp status updates and constructive technical critique (*"This may leak test data because the scaler is fit before splitting..."*) with user-selected directness & formality—**never grading accent or "native-ness"**.
+  2. **Decision-First Non-Technical Stakeholder Explanation.** Lead with a decision, such as delaying a dashboard launch until the revenue tile counts refunds correctly.
+  3. **Workplace Standup & PR Review / Polite Disagreement.** Explain a blocker, identify its owner, and ground a code-review comment in a concrete check. Users choose directness and formality. Technical standards stay the same across overlays.
 - **Optional Pluggable International Overlay (`community/overlays/intl_us_recruiting.json`):**
   - Modifies communication/language support ONLY—**never alters technical competence standards**.
   - Covers: ① **Aug–Oct compressed US recruiting-calendar radar** (alerting newly arrived international/transfer students 9–10 months ahead of summer internships); ② **DSO-anchored CPT / 12+24-month STEM OPT recruiter communication drills** (explicit non-legal-advice disclaimer, linking to official USCIS/ISSS resources); ③ **High-context $\to$ individual-impact STAR framing & US cold-outreach/coffee-chat templates**; ④ Optional bilingual terminology toggles.
@@ -130,3 +133,18 @@ $$\operatorname{EVSI}(d) = \min_a \mathbb{E}_b L(a, z) - \mathbb{E}_o\!\left[\mi
 2. `python -m eval.run_transfer_benchmark` runs cleanly offline comparing single-context PFA vs context-specific Near/Far PFA on synthetic learner trajectories, emitting held-out Log-Loss, Brier Score, calibration, and learner-level CIs.
 3. `eval/run_randomized_eval_design.py` provides a clean randomized trial analysis & power-calculation harness (transfer drills vs time-matched concept review on unseen item families & delayed retention) with **zero fabricated pilot results**.
 4. FastAPI server (`uvicorn course2skill.api:app`) boots cleanly and serves the interactive Web SPA.
+
+### Synthetic benchmark reference
+
+The models train on 80 simulated learners and predict 480 responses across 6 pairs for 40 held-out learners. Prediction metrics use day 12. Observed battery scores use first exposure on day 10, with 95% learner-bootstrap intervals. The simulator includes a near-first cueing effect.
+
+| Model | Log-Loss | Brier Score | ECE (10 bins) |
+| :--- | ---: | ---: | ---: |
+| Pooled Single-Context PFA | 0.6451 | 0.2268 | **0.0219** |
+| **Context-Specific Near/Far PFA** | **0.5531** | **0.1844** | 0.0354 |
+
+| Administration order | Near | Far | Observed battery gap (Near − Far) |
+| :--- | :---: | :---: | :---: |
+| All learners | 0.704 [0.633, 0.775] | 0.325 [0.258, 0.392] | 0.379 [0.292, 0.463] |
+| `far_first` (uncued) | 0.708 [0.608, 0.808] | 0.292 [0.192, 0.400] | 0.417 [0.308, 0.517] |
+| `near_first` (cued) | 0.700 [0.592, 0.792] | 0.358 [0.258, 0.459] | 0.342 [0.192, 0.467] |

@@ -1,4 +1,5 @@
 import json
+import re
 
 import httpx
 import pytest
@@ -26,6 +27,9 @@ def test_uncued_then_near_and_independent_rubric(pair_id):
         drill.score_observations(pair_id, [])
     assert drill.commit(1) is None
     guide = drill.assessor_guide(pair_id)
+    ratings = dict.fromkeys(RUBRIC_DIMENSIONS, 1)
+    manual = drill.feedback(pair_id, ratings)["dimensions"]
+    assert {dim: mark["score"] for dim, mark in manual.items()} == ratings
     for dim in RUBRIC_DIMENSIONS:
         result = drill.score_observations(pair_id, OBSERVATIONS[pair_id][dim])
         dimensions = result["dimensions"]
@@ -41,13 +45,17 @@ def test_uncued_then_near_and_independent_rubric(pair_id):
 
 def test_counterbalanced_arm_and_block_order():
     graph = GraphEngine()
+    assert set(graph.pairs) == set(OBSERVATIONS) == {
+        "pair_ab_peeking_01", "pair_svd_leakage_01", "pair_grad_tail_01",
+        "pair_bayes_threshold_01", "pair_mle_censoring_01", "pair_shift_temporal_01",
+    }
     order = next(a for a in counterbalance(["a", "b"], 9).values() if a.order == "near_first")
     drill = DrillSession(graph, list(graph.pairs), order)
     contexts = []
     while item := drill.prompt():
         contexts.append(item["context"])
         drill.commit(item["position"])
-    assert contexts == list("NNNFFF")
+    assert contexts == ["N"] * len(graph.pairs) + ["F"] * len(graph.pairs)
 
 
 @pytest.mark.parametrize("template", CORE)
@@ -61,8 +69,52 @@ def test_overlay_changes_support_only(template):
     assert "DSO/ISSS" in qa["legal_notice"] and "not legal" in qa["legal_notice"]
     assert "not legal" not in qa["calibrated_template"]   # The notice stays out of the spoken line.
     assert overlay["calendar"] and qa["official_resource"].startswith("https://www.uscis.gov/")
+    assert any("summer research" in entry["window"] for entry in overlay["calendar"])
+    scope = next(d for d in overlay["communication_drills"] if d["id"] == "technical_project_scope_tradeoff")
+    assert "two minutes" in scope["scenario"] and scope["after_example"]
     styled = coach(template, directness="gentle", formality="formal")
     assert styled["opening"] != base["opening"] and styled["closing"] != base["closing"]
+
+
+def test_communication_examples_do_not_rehearse_scored_diagnoses():
+    overlay = read_json(DATA_ROOT / "community/overlays/intl_us_recruiting.json")
+    script = (DATA_ROOT / "web/app.js").read_text(encoding="utf-8")
+    client_examples = script.split("const DRILLS = ", 1)[1].split("const SELF_CHECK", 1)[0]
+    examples = json.dumps(overlay["communication_drills"]) + client_examples
+    cues = (
+        r"sample ratio mismatch|\bsrm\b|peeking|optional stopping|fixed.horizon",
+        r"\bpca\b|training.fold|collinear|preprocessing leakage|condition number|out.of.fold",
+        r"gradient clipping|learning.rate|taylor|heavy.tail|stress simulation",
+        r"bayes|loss threshold|alert precision|false block|merchant calibration",
+        r"censor|survival|hazard|kaplan.meier",
+        r"rolling.origin|forward validation|temporal shift|forecast origin|regularization",
+    )
+    for cue in cues:
+        assert not re.search(cue, examples, re.IGNORECASE), cue
+
+
+def test_research_calendar_carries_eligibility_and_funding_checks():
+    calendar = load_overlay()["calendar"]
+    reu = next(entry for entry in calendar if "REU" in entry["target"])
+    assert any("verify F-1/international eligibility" in step for step in reu["action_checklist"])
+    summer = next(entry for entry in calendar if "March – April" in entry["window"])
+    assert any("DSO/ISSS" in step and "authorized employment" in step for step in summer["action_checklist"])
+
+
+def test_retention_and_forecast_rubrics_match_the_applied_tasks():
+    pairs = GraphEngine().pairs
+    retention = pairs["pair_mle_censoring_01"]["far_item_uncued"]
+    observations = OBSERVATIONS["pair_mle_censoring_01"]
+    assert not re.search("boundary|sandwich", json.dumps([retention, observations]), re.IGNORECASE)
+    assert "right-censored" in retention["rubric"]["concept_selection"]
+    assert "uses_event_and_survival_contributions" in observations["method_adaptation"]
+    assert "hazard" in retention["rubric"]["method_adaptation"]
+    assert "checks_later_survival_curve_at_renewals" in observations["verification"]
+
+    forecast = pairs["pair_shift_temporal_01"]["far_item_uncued"]
+    assert not re.search("replay|mix of customers|repeat customers|rolling", forecast["prompt_en"], re.IGNORECASE)
+    assert "tree depth" in forecast["rubric"]["method_adaptation"]
+    assert "compares_capacity_controls_on_forward_windows" in OBSERVATIONS["pair_shift_temporal_01"]["method_adaptation"]
 
 
 def test_overlay_renders_community_edits_and_keeps_the_notice_separate(tmp_path):

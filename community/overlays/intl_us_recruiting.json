@@ -16,7 +16,21 @@
     {
       "window": "January – March",
       "target": "Mid-size tech, startups, analytics teams, and campus research (REU / UROP / Lab RA)",
-      "why_it_catches_transfers_off_guard": "If CPT is not yet eligible for off-campus work, on-campus research/lab positions are typically F-1 permitted (up to 20 hrs/wk during terms; confirm with DSO) and build strong technical proof."
+      "why_it_catches_transfers_off_guard": "Campus research and off-campus internships can have different eligibility requirements and application deadlines.",
+      "action_checklist": [
+        "Note: most NSF-funded REU sites restrict eligibility to U.S. citizens and permanent residents; verify F-1/international eligibility before applying."
+      ]
+    },
+    {
+      "window": "March – April (for summer research)",
+      "target": "Faculty-sponsored undergraduate quantitative and applied research projects with separate summer funding applications",
+      "why_it_catches_transfers_off_guard": "A faculty invitation can arrive before the student has secured funding. At MIT, for example, summer UROP direct funding typically has an early-April deadline.",
+      "action_checklist": [
+        "Check your campus research office's eligibility rules and current funding deadline. Ask when the faculty sponsor needs your draft.",
+        "Agree on a dataset, one answerable question and a summer deliverable. Leave time for the mentor to review the proposal.",
+        "Confirm with your DSO/ISSS that any funded summer research position is permitted on-campus or authorized employment."
+      ],
+      "source_uri": "https://elo.mit.edu/typical-elo-application-deadlines/"
     }
   ],
   "communication_drills": [
@@ -31,15 +45,21 @@
     },
     {
       "id": "modest_to_star_ownership",
-      "scenario": "Behavioral interview question about a team data modeling project.",
-      "before_example": "Our team worked together on a regression model and we fixed some bugs so the accuracy improved.",
-      "after_example": "I diagnosed a train-test PCA leakage bug causing a 0.23 validation-to-test AUC gap, refactored preprocessing inside scikit-learn CV folds, and stabilized out-of-fold AUC at 0.84."
+      "scenario": "An interviewer asks what you contributed when two teams disagreed about a dashboard metric.",
+      "before_example": "We talked to product about the dashboard and eventually agreed on the numbers.",
+      "after_example": "Product counted a workspace as active when someone signed in. Support counted it when someone opened a ticket. I walked both leads through the same workspace history. We kept separate names for the two measures, and I added both definitions to the dashboard."
     },
     {
       "id": "cold_outreach_coffee_chat",
       "scenario": "Reaching out to an alumnus or US Data Scientist for a 15-minute informational chat.",
       "before_example": "Hello, I am a student looking for an internship. Can you refer me or review my resume?",
-      "after_example": "Hi [Name], I noticed your transition from Applied Math into experimentation DS at [Company]. I am currently studying Applied Math & Data Science at CU Boulder and recently analyzed SRM/peeking failure modes in online A/B tests. Would you have 15 minutes next week to share how your team bridges statistical theory and product experimentation?"
+      "after_example": "Hi [Name], I saw your talk on retiring unused dashboards at [Company]. I maintain a student club dashboard and am trying to find out who still relies on its weekly email. Would you have 15 minutes next week to talk about how you reached users before retiring a report?"
+    },
+    {
+      "id": "technical_project_scope_tradeoff",
+      "scenario": "A hiring manager gives you two minutes to explain which part of a logging schema migration you would ship this week.",
+      "before_example": "I would rename the field everywhere and let people know when I am done.",
+      "after_example": "I would add the new field this week and keep writing the old one. Two billing reports still read the old name. I would ask their owners to run one invoice through both versions before we schedule removal."
     }
   ]
 }

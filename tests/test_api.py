@@ -508,7 +508,8 @@ def test_validation_errors_do_not_echo_submitted_values(finished):
 
 def test_transfer_gap_reports_absolute_scores_intervals_and_provenance():
     outcomes = {"pair_ab_peeking_01": (False, True), "pair_svd_leakage_01": (True, True),
-                "pair_grad_tail_01": (False, False)}
+                "pair_grad_tail_01": (False, False), "pair_bayes_threshold_01": (True, False),
+                "pair_mle_censoring_01": (False, True), "pair_shift_temporal_01": (False, True)}
     battery_id, steps = run_battery()
     response = frozen_gap(battery_id, outcomes)
     data = response.json()
@@ -522,7 +523,7 @@ def test_transfer_gap_reports_absolute_scores_intervals_and_provenance():
         assert low < data[key] < high
     assert data["interval_method"] and "uncalibrated" in data["calibration"]
     # Pairs, order, and equal weights are read from the frozen record.
-    assert data["pair_weights"] == dict.fromkeys(GRAPH.pairs, 1 / 3) == data["battery"]["pair_weights"]
+    assert data["pair_weights"] == dict.fromkeys(outcomes, 1 / len(outcomes)) == data["battery"]["pair_weights"]
     # The frozen record lists the pairs in the order the server drew and administered.
     assert data["battery"] == {**data["battery"], "battery_id": battery_id,
                                "pair_ids": [case["pair_id"] for case in steps[-1]["cases"]]}
@@ -530,7 +531,7 @@ def test_transfer_gap_reports_absolute_scores_intervals_and_provenance():
     assert data["order_control"] == {**data["order_control"], "design": "far_before_near",
                                      "order": "far_first", "first_context": "F", "check": "passed",
                                      "prospective": True}
-    assert [p["context"] for p in data["pfa"]["pre_response_predictions"]] == list("FFFNNN")
+    assert [p["context"] for p in data["pfa"]["pre_response_predictions"]] == ["F"] * 6 + ["N"] * 6
     assert not [phrase for phrase in BANNED if phrase.lower() in response.text.lower()]
     assert "%" not in response.text
 
@@ -596,7 +597,7 @@ def test_exposure_is_classified_for_each_far_observation_at_its_commitment():
     clean_id, clean_steps = run_battery()
     clean = frozen_gap(clean_id, outcomes).json()
     assert clean["far_exposure"]["far_score_label"] == "uncued"
-    assert [o["classification"] for o in clean["far_observations"]] == ["no_exposure_recorded"] * 3
+    assert [o["classification"] for o in clean["far_observations"]] == ["no_exposure_recorded"] * len(pair_ids)
 
     # A card is opened in the middle of a battery, after the first Far commitment. It belongs
     # to the case administered second. The first case's cards are opened during the Near
@@ -608,20 +609,20 @@ def test_exposure_is_classified_for_each_far_observation_at_its_commitment():
         position = step["item"]["position"]
         if position == 0:
             return {}
-        late = [family[administered[0]]] if position >= 3 else []
+        late = [family[administered[0]]] if position >= len(pair_ids) else []
         return {"assumption_delta_cards": [family[administered[1]], *late]}
 
     battery_id, steps = run_battery(exposure=history)
-    first, second, third = administered[:3]
+    second = administered[1]
     assert {case["pair_id"]: case["far_exposure"]["classification"] for case in steps[-1]["cases"]} == {
-        first: "no_exposure_recorded", second: "prior_exposure_recorded", third: "no_exposure_recorded"}
+        pair: "prior_exposure_recorded" if pair == second else "no_exposure_recorded" for pair in pair_ids}
     mid = frozen_gap(battery_id, outcomes).json()
-    assert far_sources(mid) == {first: [], second: ["assumption_delta_card"], third: []}
-    assert [o["pair_id"] for o in mid["far_observations"]] == [first, second, third]
+    assert far_sources(mid) == {pair: ["assumption_delta_card"] if pair == second else [] for pair in pair_ids}
+    assert [o["pair_id"] for o in mid["far_observations"]] == administered[:len(pair_ids)]
     assert all(o["classified_at"] == "far_commitment" for o in mid["far_observations"])
     assert mid["far_exposure"] == {**mid["far_exposure"], "far_score_label": "cued_practice",
                                    "classification": "prior_exposure_recorded",
-                                   "exposed_observations": 1, "far_observations": 3}
+                                   "exposed_observations": 1, "far_observations": len(pair_ids)}
 
     # A repeat run: the Near items and one feedback guide of the earlier battery were shown.
     # They are reported under that battery's case IDs, which this battery does not share.
@@ -675,7 +676,7 @@ def test_an_earlier_view_under_an_unmatched_case_id_never_yields_an_uncued_score
         gap = frozen_gap(battery_id, outcomes).json()
         assert far_sources(gap) == dict.fromkeys(pair_ids, [source])
         assert gap["far_exposure"] == {**gap["far_exposure"], "far_score_label": "cued_practice",
-                                       "exposed_observations": 3}
+                                       "exposed_observations": len(pair_ids)}
         assert "cannot match" in gap["far_exposure"]["basis"]
     # Matched and unmatched reports combine without hiding either.
     _, known = run_battery([pair_ids[0]])
@@ -714,8 +715,9 @@ def test_transfer_gap_enforces_order_control_and_public_items():
     assert near_first.status_code == 422 and "order" in near_first.json()["detail"]
 
     events = battery(outcomes)
-    interleaved = [dict(e, sequence=i) for i, e in enumerate(
-        [events[0], events[3], events[1], events[4], events[2], events[5]])]
+    count = len(outcomes)
+    alternating = [event for pair in zip(events[:count], events[count:]) for event in pair]
+    interleaved = [dict(e, sequence=i) for i, e in enumerate(alternating)]
     assert client.post("/api/transfer/gap", json={"events": interleaved}).status_code == 422
     assert client.post("/api/transfer/gap", json={"events": events[:-1]}).status_code == 422
     assert client.post("/api/transfer/gap", json={
@@ -849,9 +851,10 @@ def test_intl_overlay_endpoint():
     assert qa["legal_notice"] == source["legal_notice"]
     assert "DSO/ISSS" in qa["legal_notice"] and "not legal" in qa["legal_notice"]
     assert "not legal" not in qa["calibrated_template"]
-    star, outreach = data["communication_drills"][1:]
-    assert star["after_example"] and outreach["after_example"]
-    assert "legal_notice" not in star and "legal_notice" not in outreach
+    practice = {d["id"]: d for d in data["communication_drills"][1:]}
+    assert set(practice) == {"modest_to_star_ownership", "cold_outreach_coffee_chat",
+                             "technical_project_scope_tradeoff"}
+    assert all(d["after_example"] and "legal_notice" not in d for d in practice.values())
 
 
 def test_cpt_opt_template_is_conditional_and_does_not_double_count():
@@ -871,7 +874,7 @@ def test_cpt_opt_template_is_conditional_and_does_not_double_count():
 # ---------------------------------------------------------------- public concept handoff
 
 def test_handoff_import_accepts_the_public_allowlist():
-    payload = {**PUBLIC, "concept_ids": ["svd_conditioning_projection", "bayes_theorem"],
+    payload = {**PUBLIC, "concept_ids": ["svd_conditioning_projection", "epsilon_delta"],
                "target_roles": ["ml_engineer"], "international_overlay_enabled": True}
     response = client.post("/api/handoff/import", json=payload)
     data = response.json()
@@ -880,7 +883,7 @@ def test_handoff_import_accepts_the_public_allowlist():
     assert data["concepts"] == [{"concept_id": "svd_conditioning_projection",
                                  "edge_ids": ["linalg_svd_to_stable_ml_preprocessing"]}]
     # A registered public concept without a local edge is accepted and reported as unmapped.
-    assert data["unmapped_concept_ids"] == ["bayes_theorem"]
+    assert data["unmapped_concept_ids"] == ["epsilon_delta"]
     assert data["concept_registry"] == {
         "registry_id": "course2skill_public_concept_ids", "registry_version": "1.0.0",
         "crosswalk_status": "maintainer_reviewed", "concept_count": 19}
@@ -899,13 +902,14 @@ def test_syllabusguard_glossary_ids_map_through_the_reviewed_crosswalk():
     assert data["concepts"] == [
         {"concept_id": "p_value", "edge_ids": ["stat_testing_to_ab_experimentation"]},
         {"concept_id": "eigenvalues_pca", "edge_ids": ["linalg_svd_to_stable_ml_preprocessing"]},
-        {"concept_id": "taylor_remainder", "edge_ids": ["calc_gradients_to_optimization_diagnostics"]}]
-    assert data["unmapped_concept_ids"] == ["bayes_theorem"]
+        {"concept_id": "taylor_remainder", "edge_ids": ["calc_gradients_to_optimization_diagnostics"]},
+        {"concept_id": "bayes_theorem", "edge_ids": ["bayes_to_decision_thresholding"]}]
+    assert data["unmapped_concept_ids"] == []
 
     every = client.post("/api/handoff/import",
                         json={**PUBLIC, "concept_ids": list(GRAPH.registry.ids)}).json()
-    assert len(every["concepts"]) == 14 and every["unmapped_concept_ids"] == [
-        "epsilon_delta", "office_hours_etiquette", "phase_plane_stability", "bayes_theorem", "mle"]
+    assert len(every["concepts"]) == 16 and every["unmapped_concept_ids"] == [
+        "epsilon_delta", "office_hours_etiquette", "phase_plane_stability"]
     mapped = client.get("/api/graph/map-course", params={"label": "p_value"}).json()["matches"]
     assert [match["edge_id"] for match in mapped] == ["stat_testing_to_ab_experimentation"]
 
@@ -925,11 +929,11 @@ def test_actual_syllabusguard_export_is_accepted_end_to_end():
     response = client.post("/api/handoff/import", json=exported)
     data = response.json()
     assert response.status_code == 200, response.text
-    assert [c["concept_id"] for c in data["concepts"]] == ids[:3]
-    assert data["unmapped_concept_ids"] == ["bayes_theorem"]
+    assert [c["concept_id"] for c in data["concepts"]] == ids
+    assert data["unmapped_concept_ids"] == []
     # Every ID the sender can export is registered here, so none is refused.
     full = client.post("/api/handoff/import", json=exporter.export_concepts(sorted(sender_ids)))
-    assert full.status_code == 200 and len(full.json()["concepts"]) == 11
+    assert full.status_code == 200 and len(full.json()["concepts"]) == 13
 
 
 @pytest.mark.parametrize("token", ["homework_prompt_123", "secret_token", "organic_chemistry",
@@ -1000,15 +1004,19 @@ def test_web_copy_names_syllabusguard_and_guides_an_offline_visitor():
 
 
 @pytest.fixture(scope="module")
-def web_client():
+def web_client(tmp_path_factory):
     """Run web/app.js against a minimal DOM and a scripted API under Node.js."""
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is needed to run the web client")
+    # The explorer, EVSI, and overlay scenario runs on what the real API serves.
+    live = tmp_path_factory.mktemp("web") / "live.json"
+    live.write_text(json.dumps({"graph": client.get("/api/graph").json(),
+                                "overlay": client.get("/api/overlays/intl").json()}), encoding="utf-8")
 
     def run(protocol="http:"):
         harness = Path(__file__).with_name("web_harness.js")
-        done = subprocess.run([node, str(harness), str(DATA_ROOT / "web/app.js"), protocol],
+        done = subprocess.run([node, str(harness), str(DATA_ROOT / "web/app.js"), protocol, str(live)],
                               capture_output=True, timeout=60)
         assert done.returncode == 0, done.stderr.decode("utf-8", "replace")
         return json.loads(done.stdout)
@@ -1184,3 +1192,203 @@ def test_overlapping_tab_writes_and_truncated_near_history_never_report_uncued(w
     step = client.post("/api/battery/commit", json={"battery_id": bid, "position": 1}).json()
     assert step["cases"][0]["far_exposure"]["classification"] == "prior_exposure_recorded"
     assert "unidentified_near_item" in step["cases"][0]["far_exposure"]["sources"]
+
+
+# ---------------------------------------------------------------- web client: transfer lab
+
+def test_web_theme_toggle_is_saved_shared_and_kept_apart_from_exposure(web_client):
+    out = web_client["served"]["theme"]
+    # No saved choice: nothing is stamped on <html>, so the operating-system setting applies.
+    assert out["at_start"] == {"attr": None, "label": "Light theme", "saved": None}
+    assert out["system_dark"] == {"attr": None, "label": "Dark theme", "saved": None}
+    # An explicit choice is saved and stamped, and it wins over the system setting both ways.
+    assert out["after_first_click"] == {"attr": "dark", "label": "Dark theme", "saved": "dark"}
+    assert out["after_second_click"] == {"attr": "light", "label": "Light theme", "saved": "light"}
+    assert out["light_over_system_dark"] == {"attr": "light", "label": "Light theme"}
+    # Another tab opens with the saved choice and follows a later change by storage event.
+    assert out["second_tab_at_start"] == "dark" and out["second_tab_before_event"] == "dark"
+    assert out["second_tab_after_event"] == {"attr": "light", "label": "Light theme"}
+    # The theme has its own key. It is not exposure, and it does not switch on bilingual terms.
+    assert out["exposure_keys"] == [] and out["bilingual_after_theme"] is False
+    assert out["exposure_history"] == {"assumption_delta_cards": [], "near_items": [], "feedback_guides": []}
+
+    html = (DATA_ROOT / "web/index.html").read_text(encoding="utf-8")
+    styles = (DATA_ROOT / "web/styles.css").read_text(encoding="utf-8")
+    assert 'id="toggle-theme"' in html and "course2skill.theme" in html
+    # The dark values are declared for the system setting and for the toggle, and must agree.
+    blocks = [re.search(re.escape(selector) + r" \{(.*?)\}", styles, re.S).group(1).split()
+              for selector in (':root:not([data-theme="light"])', ':root[data-theme="dark"]')]
+    assert blocks[0] == blocks[1] and "color-scheme:" in blocks[0]
+
+
+def test_web_explorer_filters_reach_all_six_families_without_recording_exposure(web_client):
+    out = web_client["served"]["flagship"]
+    edges = list(GRAPH.edges)
+    assert out["all_families"] == edges == out["after_reset"] and len(edges) == 6
+    # Role pills come from the graph. Each shows exactly the families that list the role.
+    labels = ["All Roles", "Data Scientist", "ML Engineer", "Quant Analyst", "Applied Statistician"]
+    assert [pill.startswith(label) for pill, label in zip(out["role_pills"], labels)] == [True] * 5
+    assert len(out["role_pills"]) == 5
+    for role, shown in out["by_role"].items():
+        assert shown and shown == [edge_id for edge_id, edge in GRAPH.edges.items()
+                                   if any(r.role_family == role for r in edge.target_roles)]
+    assert {edge_id for shown in out["by_role"].values() for edge_id in shown} == set(edges)
+    assert out["quick_pills"] == ["APPM 2360", "STAT 3100", "STAT 4520", "Bayes", "MLE", "Time Series"]
+    assert out["by_quick"] == {
+        "APPM 2360": ["linalg_svd_to_stable_ml_preprocessing"],
+        "STAT 3100": ["stat_testing_to_ab_experimentation", "bayes_to_decision_thresholding"],
+        "STAT 4520": ["mle_to_censored_and_misspecified_modeling"],
+        "Bayes": ["bayes_to_decision_thresholding"],
+        "MLE": ["mle_to_censored_and_misspecified_modeling"],
+        "Time Series": ["bias_variance_to_temporal_shift_validation"]}
+    # A course-code pill shows the same paths the server maps for that code.
+    for code in ("APPM 2360", "STAT 3100", "STAT 4520"):
+        mapped = client.get("/api/graph/map-course", params={"label": code}).json()["matches"]
+        assert out["by_quick"][code] == [match["edge_id"] for match in mapped]
+    # Every family, skill, and role has a Chinese term, and each skill node shows its status.
+    assert out["missing_zh"] == []
+    skills = [text for kind, text in out["node_text"] if kind == "skill"]
+    assert len(skills) == 6 and all("Proposed" in text for text in skills)
+    assert [kind for kind, _ in out["node_text"]].count("role") == 4
+    assert all("lit" in name for name in out["hover_classes"][:2])
+    assert all("dim" in name for name in out["hover_classes"][2:])
+    # Filtering and hovering request nothing and store nothing. Opening the cards is exposure.
+    assert out["explorer_was_quiet"] is True
+
+    detail, first = out["detail_text"], GRAPH.edges[edges[0]]
+    for label in ("Textbook Ideal", "Production Violation", "Detection Method", "Consequence",
+                  "Justified Production Response", "External Skill Gaps",
+                  "Practice this family (cued)", "练习此技能族（有提示）"):
+        assert label in detail
+    for delta in first.assumption_delta:
+        assert all(getattr(delta, key) in detail for key in DELTA_KEYS)
+    assert all(gap in detail for gap in first.industry_skill.external_prerequisites)
+    assert out["cards_recorded"] == [edges[0]]
+    # The button promises an uncued prompt. The score label stays the server's, and says so.
+    assert "the server will report this family\u2019s applied score as cued practice" in detail
+    assert out["test_yourself"] == {"scope": edges[0], "hash": "diagnose", "notice_visible": True}
+
+
+def test_web_gap_chart_shows_both_scores_the_gap_and_each_cases_exposure(web_client):
+    cued, uncued = web_client["served"]["cued_gap_text"], web_client["served"]["uncued_gap_text"]
+    for text in (cued, uncued):
+        assert "Near vs Far absolute scores" in text and "Observed Battery Gap" in text
+        assert "\u0394 1.00" in text and "1.00 [0.00, 1.00]" in text and "[-1.00, 1.00]" in text
+        # One row per case, drawn from the marks that were sent.
+        assert "Near correct" in text and "Far not yet" in text and "Far correct" in text
+    # The exposure badge on each case follows the server's record for that case.
+    assert "Cued practice" in cued and "No prior exposure recorded" in cued
+    assert "Cued practice" not in uncued and "No prior exposure recorded" in uncued
+
+
+def test_web_synthetic_preview_matches_the_benchmark_and_touches_nothing(web_client):
+    out = web_client["served"]["flagship"]
+    report = read_json(DATA_ROOT / "eval/reports/transfer_benchmark.json")
+    preview = out["synthetic_preview"]
+    assert preview["learners"] == report["held_out_learners"]
+    assert preview["pairs"] == len(report["diagnostic_pairs"]) == 6
+    assert preview["interval_method"] == report["battery"]["interval_method"]
+    assert (DATA_ROOT / preview["source"]).is_file()
+    sources = {"all": report["battery"], **report["by_order"]}
+    assert [group["key"] for group in preview["groups"]] == list(sources)
+    for group in preview["groups"]:
+        source = sources[group["key"]]
+        assert group["learners"] == source["learners"]
+        for measure in ("N", "F", "Delta_transfer"):
+            assert group[measure] == pytest.approx([source[measure], *source["ci95"][measure]], abs=5.1e-4)
+
+    text = out["preview_text"]
+    assert all(number in text for number in ("0.704", "0.325", "0.379"))
+    assert "Synthetic benchmark" in text and "simulated" in text and "Observed Battery Gap" in text
+    assert {g["key"]: g["label"] for g in preview["groups"]} == {
+        "all": "Simulated applied (pooled)", "far_first": "Simulated applied (far-first · uncued)",
+        "near_first": "Simulated applied (near-first · cued)"}
+    assert all(g["label"] in text for g in preview["groups"])
+    assert "uncued" not in text.replace("Simulated applied (far-first · uncued)", "").lower()
+    assert "%" not in text.replace("95%", "")
+    # It draws constants: no request, no storage write, and the real panel is left alone.
+    assert out["preview_before"] == "" == out["preview_after_hide"]
+    assert out["preview_was_quiet"] is True and out["preview_box_open"] is True
+    assert out["gap_panel_during_preview"].startswith("Complete a battery")
+    html = (DATA_ROOT / "web/index.html").read_text(encoding="utf-8")
+    assert "Methodology Preview (Synthetic Benchmark)" in html
+    assert "Run Guided Illustrative Gap Preview" in html
+
+
+def test_web_live_evsi_chart_agrees_with_the_server(web_client):
+    out = web_client["served"]["flagship"]
+    cases = {case["name"]: case for case in out["evsi"]}
+    assert len(cases) == 6 and out["evsi_calls"] == 0
+    for case in cases.values():
+        response = client.post("/api/evsi/select", json=case["request"])
+        assert response.status_code == 200, response.text
+        server, local = response.json(), case["estimate"]
+        assert (local["decision_type"], local["decision"]) == (server["decision_type"], server["decision"])
+        assert local["current_terminal_action"] == server["current_terminal_action"]
+        assert local["prior_risk"] == pytest.approx(server["prior_risk"], abs=1e-12)
+        assert [p["probe"] for p in local["probes"]] == list(server["probes"])
+        for probe in local["probes"]:
+            for key in ("gross_evsi", "cost", "net_evsi"):
+                assert probe[key] == pytest.approx(server["probes"][probe["probe"]][key], abs=1e-12)
+        # The verdict flips exactly when no probe is worth its cost.
+        acting = server["decision_type"] == "terminal_action"
+        assert ("Act now (probe not worth its cost)" in case["verdict"]) is acting
+        assert ("Gather evidence first" in case["verdict"]) is not acting
+        assert "Net value of each probe" in case["chart"] and case["verdict"] in case["chart"]
+    assert cases["defaults"]["estimate"]["decision_type"] == "probe"
+    assert cases["free_probes"]["estimate"]["decision_type"] == "probe"
+    assert cases["costly_probes"]["estimate"]["decision_type"] == "terminal_action"
+    assert "Not worth its cost" in cases["costly_probes"]["chart"]
+    # An external resource is offered only for a family with an evidenced prerequisite.
+    assert cases["external_gap_with_family"]["request"]["edge_id"] in GRAPH.edges
+    assert cases["external_gap_with_family"]["estimate"]["decision"] == "external_prerequisite_resource"
+    # Moving one prior rescales the other two, so the three always sum to one.
+    assert out["belief_after_slider"]["outputs"] == ["0.60", "0.20", "0.20"]
+    for shares in (out["belief_after_slider"]["shares"], out["belief_after_extreme"],
+                   out["belief_after_recovery"]):
+        assert sum(shares) == pytest.approx(1) and all(0 <= share <= 1 for share in shares)
+    assert out["evsi_invalid_input"].startswith("Enter numbers")
+
+
+def test_web_coach_and_overlay_keep_notes_local_and_the_notice_apart(web_client):
+    out = web_client["served"]["flagship"]
+    never_graded = "Accent & native-ness are NEVER graded"
+    for label in ("Before", "After", "Self-check rubric", "Structure", "Decision-first lead",
+                  "Quantified evidence", "Assumption defense", "Copy Template", never_graded):
+        assert label in out["coach_text"]
+    # Rehearsal notes survive a re-render and are never part of a request.
+    assert out["coach_notes_kept"] == "private rehearsal draft" and out["notes_sent"] is False
+    assert out["coach_request_fields"] == ["directness", "formality", "overlay_enabled", "template"]
+    assert out["coach_copied"] == out["coach_template"] and "[assumption]" in out["coach_copied"]
+    fallback = out["coach_copy_fallback"]
+    assert fallback["notes"] == "private rehearsal draft\n" + out["coach_template"]
+    assert "the template was added to your rehearsal notes" in fallback["status"]
+    assert out["self_check_items"] == 4 and out["self_check_progress"] == "1 of 4 checked"
+    assert out["self_check_was_quiet"] is True
+
+    drills = client.get("/api/overlays/intl").json()["communication_drills"]
+    assert len(out["overlay_cards"]) == len(drills) == 4
+    for card, drill in zip(out["overlay_cards"], drills):
+        assert card["sides"] == ["ba-side before", "ba-side after"]
+        assert (drill.get("after_example") or drill["calibrated_template"]) in card["text"]
+        assert never_graded in card["text"] and "Copy Template" in card["text"]
+        if "legal_notice" in drill:
+            (notice,) = card["notice"]
+            assert drill["legal_notice"] in notice and "Not legal advice" in notice and "DSO/ISSS" in notice
+        else:
+            assert card["notice"] == []
+    assert sum(1 for card in out["overlay_cards"] if card["notice"]) == 1
+    qa = drills[0]
+    expected = (qa["calibrated_template"] + "\n\n[Non-legal-advice notice — verify with your DSO/ISSS]\n"
+                + qa["legal_notice"])
+    assert out["overlay_copied"] == out["overlay_manual"] == expected
+    assert "DSO/ISSS" in out["overlay_copy_status"]
+
+    # The universal examples sit outside every diagnostic family, so they cue no applied case.
+    script = (DATA_ROOT / "web/app.js").read_text(encoding="utf-8")
+    examples = script[script.index("const COACH_EXAMPLES"):script.index("const SELF_CHECK")]
+    assert all(f"  {template}: {{" in examples for template in services.COACH_TITLES)
+    for cue in ("p-value", "peek", "sample ratio", "SRM", "PCA", "leak", "condition number",
+                "gradient", "learning rate", "Bayes", "prior", "threshold", "censor", "likelihood",
+                "survival", "time series", "rolling", "backtest", "drift"):
+        assert cue.lower() not in examples.lower()

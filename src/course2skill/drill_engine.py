@@ -7,7 +7,7 @@ from .schemas import DiagnosticBatteryOrder, RUBRIC_DIMENSIONS
 from .transfer_models import battery_schedule
 
 
-# Observable behaviors for the three reference cases. A human rater marks
+# Observable behaviors for each reference case. A human rater marks
 # evidence in the learner's unaided explanation, without uploading that text.
 OBSERVATIONS = {
     "pair_ab_peeking_01": {
@@ -27,6 +27,24 @@ OBSERVATIONS = {
         "assumption_diagnosis": ("explains_step_size_instability", "explains_large_shock_breakdown"),
         "method_adaptation": ("stabilizes_training_steps", "uses_nonlocal_stress_simulation"),
         "verification": ("checks_gradient_norms_and_lr_sweep", "backtests_tail_losses"),
+    },
+    "pair_bayes_threshold_01": {
+        "concept_selection": ("counts_live_true_and_false_alerts", "compares_expected_action_costs"),
+        "assumption_diagnosis": ("distinguishes_catch_rate_from_precision", "questions_merchant_calibration"),
+        "method_adaptation": ("derives_loss_threshold", "compares_alert_risk_to_threshold"),
+        "verification": ("checks_mature_group_calibration", "compares_later_dollar_losses"),
+    },
+    "pair_mle_censoring_01": {
+        "concept_selection": ("models_time_to_cancellation", "recognizes_right_censoring"),
+        "assumption_diagnosis": ("explains_completed_spell_selection", "questions_constant_hazard"),
+        "method_adaptation": ("uses_event_and_survival_contributions", "allows_hazard_to_vary_at_renewals"),
+        "verification": ("audits_event_flags_and_durations", "checks_later_survival_curve_at_renewals"),
+    },
+    "pair_shift_temporal_01": {
+        "concept_selection": ("links_complexity_to_future_error", "identifies_forecast_origin"),
+        "assumption_diagnosis": ("explains_overlapping_targets", "distinguishes_mix_and_within_group_shift"),
+        "method_adaptation": ("replays_cutoffs_with_mature_labels", "compares_capacity_controls_on_forward_windows"),
+        "verification": ("checks_baseline_on_later_block", "tracks_mix_and_within_group_errors"),
     },
 }
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from course2skill.graph_engine import GraphEngine, read_json
+from course2skill.graph_engine import DATA_ROOT, GraphEngine, read_json
 from course2skill.schemas import DiagnosticBatteryOrder, TransferResponseEvent
 from course2skill.transfer_models import (
     BKT, BKTParameters, PFA, PFAParameters, counterbalance, observed_battery_gap,
@@ -191,10 +191,29 @@ def test_split_and_allocation_verified_against_committed_fixture():
         prepare(data, graph)
 
 
+@pytest.mark.parametrize("filename", ["README.md", "README.zh-CN.md", "PROJECT_SPEC.md"])
+def test_published_benchmark_tables_match_report(filename):
+    report = read_json(DATA_ROOT / "eval/reports/transfer_benchmark.json")
+    doc = (DATA_ROOT / filename).read_text(encoding="utf-8").replace("**", "")
+    assert str(report["scored_responses"]) in doc
+    for model in report["models"].values():
+        row = " | ".join(f"{model[key]:.4f}" for key in ("log_loss", "brier", "ece_10_equal_width"))
+        assert row in doc
+    for group in [report["battery"], *report["by_order"].values()]:
+        cells = []
+        for key in ("N", "F", "Delta_transfer"):
+            low, high = group["ci95"][key]
+            cells.append(f"{group[key]:.3f} [{low:.3f}, {high:.3f}]")
+        assert " | ".join(cells) in doc
+
+
 def test_benchmark_is_repeatable_and_reports_order_contrast():
     first = benchmark()
     assert first == benchmark()
-    assert first["scored_responses"] == 240
+    assert first["scored_responses"] == 480
+    assert len(first["diagnostic_pairs"]) == 6
+    for metric in ("log_loss", "brier"):
+        assert first["models"]["context_specific"][metric] < first["models"]["pooled"][metric]
     assert first["by_order"]["near_first"]["learners"] == 20
     assert len(first["individual_batteries"]) == first["held_out_learners"]
     for row in first["individual_batteries"]:

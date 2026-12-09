@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://course2skill.local/schemas/public_concept_handoff.schema.json",
+  "$id": "https://edu-oss.local/schemas/public_concept_handoff.schema.json",
   "title": "Public Concept Handoff Schema (SyllabusGuard -> Course2Skill)",
-  "description": "Strict allowlist enforcing physical noninterference. Accepts ONLY coarse canonical concept IDs and user presentation/role preferences. Rejects homework text, syllabi, grades, classroom BKT mastery priors, personality traits, GPA, budget, and visa records.",
+  "description": "Byte-identical structural mirror enforcing physical noninterference between SyllabusGuard and Course2Skill. Accepts ONLY coarse canonical concept IDs and user presentation/role preferences; rejects homework text, syllabi, grades, classroom BKT mastery priors, personality traits, GPA, budget, and visa records.",
   "type": "object",
   "additionalProperties": false,
   "required": [

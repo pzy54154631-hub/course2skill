@@ -5,6 +5,7 @@
   "skill_families": [
     {
       "edge_id": "stat_testing_to_ab_experimentation",
+      "diagnostic_pair_ids": ["pair_ab_peeking_01"],
       "transfer_type": "far",
       "status": "proposed",
       "course_concept": {
@@ -46,6 +47,7 @@
     },
     {
       "edge_id": "linalg_svd_to_stable_ml_preprocessing",
+      "diagnostic_pair_ids": ["pair_svd_leakage_01"],
       "transfer_type": "far",
       "status": "proposed",
       "course_concept": {
@@ -88,6 +90,7 @@
     },
     {
       "edge_id": "calc_gradients_to_optimization_diagnostics",
+      "diagnostic_pair_ids": ["pair_grad_tail_01"],
       "transfer_type": "far",
       "status": "proposed",
       "course_concept": {
@@ -119,6 +122,130 @@
           "source_uri": "https://pdf.retrievalpractice.org/transfer/Barnett_Ceci_2002.pdf",
           "note": "Barnett & Ceci (2002) transfer taxonomy motivating explicit context/representation shift diagnostics."
         }
+      ]
+    },
+    {
+      "edge_id": "bayes_to_decision_thresholding",
+      "transfer_type": "far",
+      "status": "proposed",
+      "course_concept": {
+        "id": "bayes_theorem",
+        "canonical_courses": ["STAT 3100", "STAT 3400", "Probability Theory"],
+        "topic": "Bayes' Theorem, Prior Odds, Posterior Risk and Decision Thresholds"
+      },
+      "industry_skill": {
+        "id": "cost_sensitive_fraud_and_risk_thresholding",
+        "observable_task": "Estimate the fraction of flagged transactions that are fraudulent and choose a blocking rule using expected dollar loss.",
+        "external_prerequisites": ["Join transactions to mature chargeback labels, including a pass-through sample of flagged transactions", "Build a dollar loss table with risk operations"],
+        "rubric_dimensions": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+      },
+      "target_roles": [
+        { "role_family": "Data Scientist", "seniority": "Intern / New Grad", "domain": "Risk & Trust Analytics" }
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": "Fraud and legitimate transactions have equal prior probability in a balanced exercise.",
+          "production_violation": "Only 0.1% of live transactions are fraudulent. Even a small false-positive rate can swamp the true alerts.",
+          "detection_method": "Estimate prevalence from representative, fully labeled traffic and reconstruct expected true and false alert counts at the proposed operating point.",
+          "consequence": "Using balanced-sample precision overstates the share of alerts that justify blocking a payment.",
+          "justified_response": "Apply Bayes' rule at the live prevalence. Reuse the old class-conditional alert rates only after checking them on current traffic."
+        },
+        {
+          "textbook_assumption": "A calibrated posterior and symmetric 0-1 loss make a 0.5 threshold optimal.",
+          "production_violation": "Declining a legitimate purchase and approving fraud have different dollar costs. Changes in merchants or customer behavior can also move the observed fraud rate within a score band.",
+          "detection_method": "Compare predicted probabilities with mature outcomes by score band and period. Estimate the cost of each error with operations.",
+          "consequence": "A high-accuracy rule can lose money. Stale probabilities distort even a correctly specified expected-loss comparison.",
+          "justified_response": "Recalibrate on recent representative labels. With zero cost for correct actions, block when (1-p) times false-block cost is less than p times missed-fraud cost. Check dollar loss on a later untouched cohort."
+        }
+      ],
+      "diagnostic_pair_ids": ["pair_bayes_threshold_01"],
+      "evidence": [
+        { "source_uri": "https://scikit-learn.org/stable/auto_examples/model_selection/plot_cost_sensitive_learning.html", "note": "Worked credit and fraud examples tune a decision threshold against business costs on validation data." },
+        { "source_uri": "https://scikit-learn.org/stable/modules/calibration.html", "note": "Reliability diagrams compare probabilities with observed event frequencies within score bins." }
+      ]
+    },
+    {
+      "edge_id": "mle_to_censored_and_misspecified_modeling",
+      "transfer_type": "far",
+      "status": "proposed",
+      "course_concept": {
+        "id": "mle",
+        "canonical_courses": ["STAT 4520", "Mathematical Statistics", "APPM 4520"],
+        "topic": "Maximum Likelihood Estimation, Survival Functions and Likelihood-Based Inference"
+      },
+      "industry_skill": {
+        "id": "survival_censoring_and_misspecified_likelihood_diagnostics",
+        "observable_task": "Reconstruct time at risk from a retention extract, fit a survival model, and defend its uncertainty estimates.",
+        "external_prerequisites": ["Construct entry, cancellation and observation-end timestamps from subscription logs", "Fit survival curves and inspect constrained optimizer output"],
+        "rubric_dimensions": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+      },
+      "target_roles": [
+        { "role_family": "Quantitative Analyst", "seniority": "Intern / New Grad", "domain": "Duration Modeling" },
+        { "role_family": "Applied Statistician", "seniority": "Intern / New Grad", "domain": "Retention Analytics" }
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": "Every independent observation is an exact, complete event time drawn from the assumed density.",
+          "production_violation": "Active accounts at the extraction date have a lower bound on tenure. Filtering to cancellations preferentially selects short completed spells.",
+          "detection_method": "Reconcile signup, cancellation and extract dates for every account. Tabulate observed events and right-censored spells by entry cohort.",
+          "consequence": "A cancellation-only fit can understate retention and overestimate the churn rate.",
+          "justified_response": "Under conditionally independent censoring, use f(t) for a cancellation and S(t) for a still-active account. Investigate loss to follow-up separately from the administrative cutoff."
+        },
+        {
+          "textbook_assumption": "The likelihood is correctly specified with a smooth, identifiable interior optimum and nonsingular information.",
+          "production_violation": "A constant hazard misses renewal-day spikes, or a constrained parameter lands at its boundary.",
+          "detection_method": "Compare fitted survival to Kaplan-Meier by tenure and inspect the parameter profile at the constraint.",
+          "consequence": "Inverse-Hessian standard errors can misstate uncertainty under misspecification. At a boundary a symmetric Wald interval can have incorrect coverage.",
+          "justified_response": "Refit a hazard that represents the renewal cycle. For a regular interior fit use sandwich robust standard errors for the fitted target. At a boundary use inference calibrated for the constrained model."
+        }
+      ],
+      "diagnostic_pair_ids": ["pair_mle_censoring_01"],
+      "evidence": [
+        { "source_uri": "https://www.itl.nist.gov/div898/handbook/apr/section4/apr412.htm", "note": "NIST derives event-density and survival contributions to a censored likelihood." },
+        { "source_uri": "https://www.princeton.edu/~umueller/sandwich.pdf", "note": "Müller explains the sandwich covariance for regular estimates around a pseudo-true parameter." },
+        { "source_uri": "https://www.stat.cmu.edu/~brian/763-2015/week06/papers/self-liang-1987.pdf", "note": "Self and Liang derive nonstandard likelihood limits when parameters lie on the boundary." }
+      ]
+    },
+    {
+      "edge_id": "bias_variance_to_temporal_shift_validation",
+      "transfer_type": "far",
+      "status": "proposed",
+      "course_concept": {
+        "id": "bias_variance",
+        "canonical_courses": ["STAT 2600", "CSCI 3022", "Intro Machine Learning"],
+        "topic": "Bias-Variance Tradeoff, Regularization and Out-of-Sample Prediction Error"
+      },
+      "industry_skill": {
+        "id": "nonstationary_time_series_validation_and_regularization",
+        "observable_task": "Select a regularization strength using point-in-time forecasts and identify when the selected model stops generalizing.",
+        "external_prerequisites": ["Point-in-time joins with feature and label availability timestamps", "Rolling-origin backtesting and monitoring by forecast horizon"],
+        "rubric_dimensions": ["concept_selection", "assumption_diagnosis", "method_adaptation", "verification"]
+      },
+      "target_roles": [
+        { "role_family": "Machine Learning Engineer", "seniority": "Intern / New Grad", "domain": "Forecasting" },
+        { "role_family": "Data Scientist", "seniority": "Intern / New Grad", "domain": "Demand Planning" },
+        { "role_family": "Quantitative Analyst", "seniority": "Intern / New Grad", "domain": "Time-Series Modeling" }
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": "Exchangeable i.i.d. rows make random k-fold validation representative of test error.",
+          "production_violation": "Adjacent forecasts are autocorrelated and have overlapping target windows. A shuffled split can train on labels that arrive after the validation forecast.",
+          "detection_method": "Replay a forecast cutoff and compare every training label's availability time and each validation feature timestamp with the forecast origin.",
+          "consequence": "Future outcomes favor models that fit local fluctuations and make offline error too optimistic.",
+          "justified_response": "Use rolling forecast origins, fit preprocessing inside training windows and exclude training rows whose labels have yet to arrive."
+        },
+        {
+          "textbook_assumption": "Training and future test data share a stationary distribution, so the validation curve ranks penalties for deployment.",
+          "production_violation": "Changes in the mix of customers shift covariates. A pricing change may also change demand at the same observed inputs.",
+          "detection_method": "Compare feature distributions across periods, then compare errors within comparable feature groups after labels mature.",
+          "consequence": "A penalty minimizing historical error can perform poorly in the current regime. A feature histogram alone cannot establish concept drift.",
+          "justified_response": "Compare penalties and training windows on recent rolling origins, reserve a later block for final evaluation and monitor horizon-specific loss against a baseline."
+        }
+      ],
+      "diagnostic_pair_ids": ["pair_shift_temporal_01"],
+      "evidence": [
+        { "source_uri": "https://otexts.com/fpptr/tscv.html", "note": "Hyndman and Athanasopoulos evaluate forecasts at successive origins with horizon-specific errors." },
+        { "source_uri": "https://www.vldb.org/pvldb/vol15/p4015-shankar.pdf", "note": "Shankar and colleagues distinguish changes to input distributions from changes in the relationship between inputs and outcomes." }
       ]
     }
   ]

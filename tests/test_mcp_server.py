@@ -157,7 +157,7 @@ def test_tools_list(session):
 
 def test_graph_tools(session):
     deltas = structured(session["deltas"])["matches"]
-    assert [m["edge_id"] for m in deltas] == ["stat_testing_to_ab_experimentation"]
+    assert [m["edge_id"] for m in deltas] == ["stat_testing_to_ab_experimentation", "bayes_to_decision_thresholding"]
     assert set(deltas[0]["assumption_delta"][0]) == {
         "textbook_assumption", "production_violation", "detection_method", "consequence",
         "justified_response"}
@@ -340,8 +340,9 @@ def test_handoff_tool_accepts_the_allowlist(session):
     assert glossary["concepts"] == [
         {"concept_id": "p_value", "edge_ids": ["stat_testing_to_ab_experimentation"]},
         {"concept_id": "eigenvalues_pca", "edge_ids": ["linalg_svd_to_stable_ml_preprocessing"]},
-        {"concept_id": "taylor_remainder", "edge_ids": ["calc_gradients_to_optimization_diagnostics"]}]
-    assert glossary["unmapped_concept_ids"] == ["bayes_theorem"]
+        {"concept_id": "taylor_remainder", "edge_ids": ["calc_gradients_to_optimization_diagnostics"]},
+        {"concept_id": "bayes_theorem", "edge_ids": ["bayes_to_decision_thresholding"]}]
+    assert glossary["unmapped_concept_ids"] == []
 
 
 @pytest.mark.parametrize("token", UNREGISTERED)
@@ -396,7 +397,7 @@ def test_replies_arrive_line_by_line_while_stdin_stays_open():
             process.stdin.flush()
             reply = json.loads(process.stdout.readline())
             assert reply["id"] == request_id and "result" in reply
-        assert len(reply["result"]["structuredContent"]["matches"]) == 2
+        assert len(reply["result"]["structuredContent"]["matches"]) == 3
         process.stdin.close()
         assert process.wait(timeout=30) == 0
         assert process.stdout.read() == b""

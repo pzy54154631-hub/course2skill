@@ -5,13 +5,8 @@
 
 const RUBRIC = ['concept_selection', 'assumption_diagnosis', 'method_adaptation', 'verification'];
 const STATES = ['concept_gap', 'transfer_gap', 'external_gap'];
-const DELTA_FIELDS = [
-  ['textbook_assumption', 'Textbook assumption', ''],
-  ['production_violation', 'Production violation', 'violation'],
-  ['detection_method', 'Detection method', ''],
-  ['consequence', 'Consequence', ''],
-  ['justified_response', 'Justified response', 'response'],
-];
+const ACTIONS = ['targeted_concept_review', 'targeted_assumption_delta_drill', 'external_prerequisite_resource'];
+const PROBES = ['classroom_concept_probe', 'assumption_delta_probe'];
 const LABELS = {
   concept_selection: 'Concept selection',
   assumption_diagnosis: 'Assumption diagnosis',
@@ -31,20 +26,114 @@ const STATE_HELP = {
   transfer_gap: 'The concept is solid in class but missed in messy applied settings.',
   external_gap: 'A tool or skill outside the coursework is missing.',
 };
-const STATUS = {
-  proposed: 'Proposed mapping',
-  expert_reviewed: 'Expert reviewed',
-  empirically_tested: 'Empirically tested',
+const SLIDER_LABELS = {
+  concept_gap: 'Concept Gap',
+  transfer_gap: 'Transfer Gap',
+  external_gap: 'External Gap',
+  classroom_concept_probe: 'Classroom Probe Cost',
+  assumption_delta_probe: 'Assumption-Delta Probe Cost',
 };
-const DRILL_TITLES = {
-  cpt_stem_opt_recruiter_qa: 'Recruiter Q&A: work authorization (CPT and STEM OPT)',
-  modest_to_star_ownership: 'STAR framing: from team credit to individual impact',
-  cold_outreach_coffee_chat: 'Cold outreach and coffee chats',
+const STATUS = {
+  proposed: 'Proposed',
+  expert_reviewed: 'Expert Reviewed',
+  empirically_tested: 'Empirically Tested',
+};
+const ROLE_SHORT = {
+  'Machine Learning Engineer': 'ML Engineer',
+  'Quantitative Analyst': 'Quant Analyst',
+};
+const QUICK_FILTERS = ['APPM 2360', 'STAT 3100', 'STAT 4520', 'Bayes', 'MLE', 'Time Series'];
+const DRILLS = {
+  cpt_stem_opt_recruiter_qa: {
+    title: 'Recruiter Q&A: work authorization (CPT and STEM OPT)',
+    before: 'Before · common pitfall',
+    after: 'After · a conditional sentence to adapt',
+    pitfall: 'Over-explaining visa worries, or saying only “I need sponsorship,” without describing any CPT or OPT period your DSO has confirmed.',
+  },
+  modest_to_star_ownership: {
+    title: 'STAR framing: from team credit to individual impact',
+    before: 'Before · high-context team credit',
+    after: 'After · STAR with individual impact',
+  },
+  cold_outreach_coffee_chat: {
+    title: 'Cold outreach and coffee chats',
+    before: 'Before · common pitfall',
+    after: 'After · specific, time-boxed ask',
+  },
+  technical_project_scope_tradeoff: {
+    title: 'Project scope trade-off under a deadline',
+    before: 'Before · common pitfall',
+    after: 'After · decision-first trade-off',
+  },
+};
+/* Illustrative rehearsal examples for the three universal templates. They are set in
+   situations outside every diagnostic skill family on purpose, so reading them never
+   hints at the method an applied case calls for. The server supplies the opening and
+   closing for the chosen directness and formality. */
+const COACH_EXAMPLES = {
+  technical_interview: {
+    beforeLabel: 'Before · common pitfall',
+    afterLabel: 'After · assumption defense',
+    before: 'I split the backfill into smaller jobs because that seemed easier to manage.',
+    lead: {direct: '', gentle: 'one observation: '},
+    body: 'a failed import used to make us restart the entire month. With one job per day we only retry the missing day. That assumes each delivery contains a complete day. If the vendor sends corrections later, I would have the importer reopen the affected day.',
+    blank: '[the observation that drove your choice]. The assumption that matters most is [assumption]. If [what would change your mind], I would [what you would do instead].',
+    moves: ['Method choice with its reason', 'The assumption that matters most', 'What would change the answer'],
+  },
+  stakeholder: {
+    beforeLabel: 'Before · high-context, decision buried',
+    afterLabel: 'After · decision-first',
+    before: 'So we looked at a lot of charts this week, and there were some issues in the data pipeline, and the numbers moved around a bit, so maybe it is not fully ready, but it could also be fine.',
+    lead: {direct: '', gentle: ''},
+    body: 'that we hold Friday’s dashboard launch for one week. Refunds are counted twice in the revenue tile, which overstates last month by about 4%. The fix is in review, and I will confirm the corrected total on Wednesday.',
+    blank: 'that we [decision]. [One concrete observation, with a number]. [What it means for the business]. [Next step, owner, and date].',
+    moves: ['Decision first', 'One concrete observation', 'Impact in plain terms', 'Next step with a date'],
+  },
+  workplace: {
+    beforeLabel: 'Before · vague update, blunt critique',
+    afterLabel: 'After · crisp standup, constructive PR review',
+    before: 'Standup: Still working on the export stuff, nothing much to report. PR review: This is wrong. Did you test it?',
+    prefix: 'Standup: Yesterday I finished the retry logic for the export job. I am blocked on staging credentials, and the platform team owns the next step. PR review: ',
+    blankPrefix: 'Standup: Yesterday I finished [completed work]. I am blocked on [blocker], and [owner] owns the next step. PR review: ',
+    lead: {direct: '', gentle: ''},
+    body: 'the export converts timestamps to local time twice, so late-night orders land on the wrong day. A test with an order placed at 23:30 UTC would show it.',
+    blank: '[what the code does and its consequence]. [A concrete check or test that would show it].',
+    moves: ['Done, blocker, next owner', 'Critique of the code, not the person', 'Disagreement grounded in a check'],
+  },
+};
+const SELF_CHECK = [
+  ['structure', 'Structure', 'A clear opening, supporting evidence, and a close or next step.'],
+  ['decision_first', 'Decision-first lead', 'The first sentence states the decision, answer, or ask.'],
+  ['quantified_evidence', 'Quantified evidence', 'At least one concrete number or observation backs the claim.'],
+  ['assumption_defense', 'Assumption defense', 'Names the key assumption and what would change your answer.'],
+];
+/* Offline simulator output, copied from eval/reports/transfer_benchmark.md. Each entry
+   is [score, 95% low, 95% high]. These are simulated learners, never a real student. */
+const SYNTHETIC_PREVIEW = {
+  source: 'eval/reports/transfer_benchmark.md',
+  learners: 40,
+  pairs: 6,
+  interval_method: 'paired learner percentile bootstrap, 2000 replicates',
+  groups: [
+    {key: 'all', label: 'Simulated applied (pooled)', learners: 40,
+      N: [0.704, 0.633, 0.775], F: [0.325, 0.258, 0.392], Delta_transfer: [0.379, 0.292, 0.463]},
+    {key: 'far_first', label: 'Simulated applied (far-first · uncued)', learners: 20,
+      N: [0.708, 0.608, 0.808], F: [0.292, 0.192, 0.400], Delta_transfer: [0.417, 0.308, 0.517]},
+    {key: 'near_first', label: 'Simulated applied (near-first · cued)', learners: 20,
+      N: [0.700, 0.592, 0.792], F: [0.358, 0.258, 0.459], Delta_transfer: [0.342, 0.192, 0.467]},
+  ],
 };
 const ZH = {
   course_concept: '课程概念',
   industry_skill: '行业技能',
   role_relevance: '岗位相关性',
+  target_role: '目标岗位',
+  all_roles: '全部岗位',
+  quick_search: '快速检索',
+  mapping_status: '映射状态',
+  status_proposed: '待评审',
+  status_expert_reviewed: '专家已评审',
+  status_empirically_tested: '已实证检验',
   assumption_delta: '假设差异',
   textbook_assumption: '教材假设',
   production_violation: '生产环境中的违背',
@@ -52,22 +141,73 @@ const ZH = {
   consequence: '后果',
   justified_response: '合理应对',
   external_skill_gaps: '课程外技能缺口',
+  test_yourself: '练习此技能族（有提示）',
   observed_battery_gap: '观测到的测验差距',
+  delta_transfer: '迁移差距',
+  interval_95: '95% 区间',
+  methodology_preview: '方法演示（合成基准）',
+  synthetic: '合成数据',
+  exposure_cued: '有提示练习',
+  exposure_none: '未记录先前接触',
   near: '近迁移',
   far: '远迁移',
   concept_selection: '概念选择',
   assumption_diagnosis: '假设诊断',
   method_adaptation: '方法调整',
   verification: '验证',
+  evsi: '样本信息期望价值',
+  prior_belief: '先验信念',
+  probe_cost: '探测成本',
+  net_value: '净价值',
   information_probe: '信息探测',
   terminal_action: '终端行动',
+  gather_evidence: '先收集证据',
+  act_now: '直接行动',
   concept_gap: '概念缺口',
   transfer_gap: '迁移缺口',
   external_gap: '课程外缺口',
+  classroom_concept_probe: '课堂概念探测',
+  assumption_delta_probe: '假设差异探测',
   technical_interview: '技术面试追问',
   stakeholder: '结论先行的非技术沟通',
   workplace: '站会与代码评审',
+  before: '修改前',
+  after: '修改后',
+  common_pitfall: '常见误区',
+  self_check: '自查清单',
+  structure: '结构',
+  decision_first: '结论先行',
+  quantified_evidence: '量化证据',
+  assumption_defense: '假设辩护',
+  copy_template: '复制模板',
+  rehearsal_notes: '演练笔记',
+  recruiting_calendar: '招聘日历提醒',
+  communication_templates: '沟通模板',
+  legal_notice: '非法律意见提示',
   evidence: '依据',
+  // The six course concepts and their industry skills.
+  hypothesis_testing_power: '假设检验与统计功效',
+  svd_conditioning_projection: '奇异值分解、条件数与投影',
+  gradients_taylor_approximation: '梯度与泰勒近似',
+  bayes_theorem: '贝叶斯定理',
+  mle: '最大似然估计',
+  bias_variance: '偏差–方差权衡',
+  online_experimentation_diagnosis: '在线实验（A/B 测试）诊断',
+  stable_estimation_and_leakage_safe_preprocessing: '稳定估计与防泄漏预处理',
+  optimization_stability_and_tail_risk_diagnostics: '优化稳定性与尾部风险诊断',
+  cost_sensitive_fraud_and_risk_thresholding: '代价敏感的欺诈与风险阈值决策',
+  survival_censoring_and_misspecified_likelihood_diagnostics: '生存删失与似然误设诊断',
+  nonstationary_time_series_validation_and_regularization: '非平稳时间序列验证与正则化',
+  // Role families.
+  'Data Scientist': '数据科学家',
+  'Machine Learning Engineer': '机器学习工程师',
+  'Quantitative Analyst': '量化分析师',
+  'Applied Statistician': '应用统计师',
+  // International overlay drills.
+  cpt_stem_opt_recruiter_qa: '招聘沟通：工作许可（CPT 与 STEM OPT）',
+  modest_to_star_ownership: 'STAR 表达：从团队功劳到个人贡献',
+  cold_outreach_coffee_chat: '陌生联系与咖啡聊天',
+  technical_project_scope_tradeoff: '期限内的项目范围取舍',
 };
 const EVSI_DEFAULTS = {
   losses: {
@@ -98,6 +238,7 @@ const HANDOFF_PRIVATE_EXAMPLE = {
 const VIEWS = ['explore', 'diagnose', 'practice'];
 const OFFLINE_MESSAGE = 'Start the server with uvicorn course2skill.api:app and open http://127.0.0.1:8000';
 const TRANSFERFIT_PROFILE_MESSAGE = 'This looks like a TransferFit study profile; import it in SyllabusGuard instead.';
+const THEME_KEY = 'course2skill.theme';
 const EXPOSURE_KEY = 'course2skill.exposure.v2';
 const EXPOSURE_TAB_PREFIX = 'course2skill.exposure.v3.tab.';
 const EXPOSURE_KINDS = ['cards', 'near', 'guides'];
@@ -115,23 +256,41 @@ const EXPOSURE_SOURCES = {
   unidentified_feedback_guide: 'a feedback guide from an earlier battery that can no longer be matched to a case',
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  moon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.1-4.1',
+  alert: 'M12 4 2.5 20h19L12 4zM12 10v5M12 17.5v.5',
+  check: 'M5 12.5l5 5 9-10.5',
+  copy: 'M9 9h10v11H9zM5 15V4h10',
+  arrow: 'M5 12h14M14 7l5 5-5 5',
+  book: 'M4 5h7a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-7v12h7z',
+};
 
 const state = {
   families: [],
   byId: new Map(),
   caseCount: 0,
   visible: null,
+  role: null,
+  quick: null,
   selected: null,
+  hover: null,
+  nodes: [],
   links: [],
   roleNote: '',
   scope: null,
   drill: null,
   gap: null,
+  gapMarks: null,
+  preview: false,
+  belief: STATES.map(() => 1 / STATES.length),
   overlay: false,
   uiLanguage: 'en-US',
   overlayData: null,
   templates: [],
-  coach: {template: 'technical_interview', directness: 'direct', formality: 'conversational'},
+  checks: {},
+  coach: {template: 'technical_interview', directness: 'direct', formality: 'conversational', notes: ''},
 };
 
 /* ---------------------------------------------------------------- helpers */
@@ -152,6 +311,16 @@ function h(tag, props, ...children) {
   return el;
 }
 
+/* SVG element. Geometry is given in percentages of the plot, so text never scales. */
+function s(tag, attrs, ...children) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value != null) el.setAttribute(key, value);
+  }
+  fill(el, children);
+  return el;
+}
+
 /* Nested arrays are flattened and empty slots skipped. Strings become text nodes. */
 function fill(el, children) {
   for (const child of children.flat(Infinity)) {
@@ -165,9 +334,19 @@ function mount(root, ...children) {
   fill(root, children);
 }
 
+function icon(name) {
+  return s('svg', {class: 'icon', viewBox: '0 0 24 24', width: 16, height: 16, 'aria-hidden': 'true', focusable: 'false'},
+    s('path', {d: ICONS[name]}));
+}
+
 function term(key, label) {
   return h('span', {class: 'term'}, label || LABELS[key] || key,
     ZH[key] ? h('span', {class: 'zh', lang: 'zh-CN'}, ZH[key]) : null);
+}
+
+/* Δ with a "transfer" subscript, for running text. */
+function deltaSymbol() {
+  return h('span', {class: 'math'}, 'Δ', h('sub', null, 'transfer'));
 }
 
 function humanize(id) {
@@ -175,8 +354,13 @@ function humanize(id) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function plural(count, one, many) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
 const fmt2 = (value) => value.toFixed(2);
 const fmt3 = (value) => value.toFixed(3);
+const signed3 = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(3)}`;
 
 function explain(detail) {
   if (!detail) return '';
@@ -221,14 +405,59 @@ function showOffline() {
   $('offline-banner').hidden = false;
 }
 
-async function guarded(task) {
+async function guarded(task, isCurrent = () => true) {
   $('banner').hidden = true;
   try {
     await task();
-    $('offline-banner').hidden = true;
+    if (isCurrent()) $('offline-banner').hidden = true;
   } catch (error) {
-    if (error.offline) showOffline(); else showBanner(error.message);
+    if (isCurrent()) {
+      if (error.offline) showOffline(); else showBanner(error.message);
+    }
   }
+}
+
+/* ---------------------------------------------------------------- theme */
+
+/* An explicit Light or Dark choice is saved under its own key and stamped on <html> as
+   data-theme, where it overrides the operating-system setting in both directions. With
+   no saved choice the page follows prefers-color-scheme. */
+function storedTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === 'light' || saved === 'dark' ? saved : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function systemTheme() {
+  return typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function activeTheme() {
+  return document.documentElement.getAttribute('data-theme') || systemTheme();
+}
+
+function applyTheme(explicit) {
+  const root = document.documentElement;
+  if (explicit) root.setAttribute('data-theme', explicit); else root.removeAttribute('data-theme');
+  const active = explicit || systemTheme();
+  const next = active === 'dark' ? 'light' : 'dark';
+  const button = $('toggle-theme');
+  mount(button, icon(active === 'dark' ? 'moon' : 'sun'), `${humanize(active)} theme`);
+  button.setAttribute('aria-label', `Color theme: ${active}. Switch to ${next} theme.`);
+  button.setAttribute('title', `Switch to ${next} theme`);
+}
+
+function setTheme(theme) {
+  try { localStorage.setItem(THEME_KEY, theme); } catch (_) { /* Lasts for this tab only. */ }
+  applyTheme(theme);
+}
+
+function toggleTheme() {
+  setTheme(activeTheme() === 'dark' ? 'light' : 'dark');
 }
 
 /* ---------------------------------------------------------------- exposure history */
@@ -389,9 +618,10 @@ function hasExposure() {
     || Boolean(history.feedback_history_truncated);
 }
 
-/* Another tab changed a tab exposure record. Fold it in at once and keep the notice on an
-   idle battery panel truthful. */
+/* Another tab changed a stored record. A theme choice is applied here too. A tab exposure
+   record is folded in at once, which keeps the notice on an idle battery panel truthful. */
 function onStorageChange(event) {
+  if (event.key === THEME_KEY || event.key === null) applyTheme(storedTheme());
   if (event.key !== null && event.key !== EXPOSURE_KEY && !event.key.startsWith(EXPOSURE_TAB_PREFIX)) return;
   const exposed = hasExposure();
   const notice = $('exposure-notice');
@@ -419,79 +649,180 @@ function go(name) {
 
 /* ---------------------------------------------------------------- 1. explore */
 
+/* Lower-case words, with a course code such as APPM2360 split into "appm 2360". */
+function words(text) {
+  return (String(text).toLowerCase().replace(/([a-z])(?=\d)/g, '$1 ').match(/[a-z0-9]+/g) || []).join(' ');
+}
+
+/* A quick-search pill filters the graph already on screen by whole words in a family's
+   course codes, concept, or skill name. It never asks the server anything. */
+function familyMatches(family, query) {
+  const wanted = words(query);
+  const concept = family.course_concept;
+  return [concept.id, concept.topic, ...concept.canonical_courses, family.industry_skill.id]
+    .some((text) => ` ${words(text)} `.includes(` ${wanted} `));
+}
+
+function shownFamilies() {
+  return state.families.filter((family) => (!state.visible || state.visible.has(family.edge_id))
+    && (!state.role || family.role_relevance.some((role) => role.role_family === state.role)));
+}
+
+function pill(label, pressed, onclick, className) {
+  return h('button', {type: 'button', class: `pill-btn${className ? ` ${className}` : ''}`,
+    'aria-pressed': String(pressed), onclick}, label);
+}
+
+function renderFilters() {
+  const roles = [...new Set(state.families.flatMap((f) => f.role_relevance.map((r) => r.role_family)))];
+  mount($('role-filters'),
+    pill(term('all_roles', 'All Roles'), !state.role, () => setRole(null)),
+    roles.map((role) => pill(term(role, ROLE_SHORT[role] || role), state.role === role, () => setRole(role))));
+  mount($('quick-filters'), QUICK_FILTERS.map((label) =>
+    pill(label, state.quick === label, () => quickFilter(label), /\d/.test(label) ? 'code' : '')));
+}
+
+/* Choosing the active role again clears it. */
+function setRole(role, refocus) {
+  state.role = role && state.role !== role ? role : null;
+  renderFilters();
+  renderGraph();
+  const node = refocus && state.nodes.find((n) => n.kind === 'role' && n.role === role);
+  if (node) node.el.focus();
+}
+
+function quickFilter(label) {
+  $('course-label').value = '';
+  if (state.quick === label) {
+    state.quick = null;
+    state.visible = null;
+    $('search-status').textContent = '';
+  } else {
+    const matches = state.families.filter((family) => familyMatches(family, label));
+    state.quick = label;
+    state.visible = new Set(matches.map((family) => family.edge_id));
+    $('search-status').textContent = matches.length
+      ? `Quick search “${label}”: ${plural(matches.length, 'path', 'paths')} in the graph on screen.`
+      : `Quick search “${label}”: no path in this graph. Coursework outside the graph is not assumed to transfer.`;
+  }
+  renderFilters();
+  renderGraph();
+}
+
 function renderGraph() {
   const columns = {concept: $('col-concept'), skill: $('col-skill'), role: $('col-role')};
   for (const column of Object.values(columns)) column.replaceChildren();
+  state.nodes = [];
   state.links = [];
+  state.hover = null;
   const roles = new Map();
-  const families = state.families.filter((f) => !state.visible || state.visible.has(f.edge_id));
+  const families = shownFamilies();
   for (const family of families) {
-    const concept = graphNode([family.edge_id], family.course_concept.topic,
-      family.course_concept.canonical_courses.join(' · '));
-    const skill = graphNode([family.edge_id], humanize(family.industry_skill.id),
-      `${humanize(family.transfer_type)} transfer · ${STATUS[family.status] || family.status}`);
-    columns.concept.append(concept);
-    columns.skill.append(skill);
-    state.links.push({from: concept, to: skill, family: family.edge_id});
+    const cases = family.diagnostic_case_count;
+    const concept = graphNode('concept', [family.edge_id],
+      term(family.course_concept.id, family.course_concept.topic),
+      family.course_concept.canonical_courses.join(' · '),
+      () => selectFamily(family.edge_id));
+    const skill = graphNode('skill', [family.edge_id],
+      term(family.industry_skill.id, humanize(family.industry_skill.id)),
+      [h('span', {class: `status-badge status-${family.status}`, title: 'Review status of this mapping'},
+        term(`status_${family.status}`, STATUS[family.status] || humanize(family.status))),
+      `${humanize(family.transfer_type)} transfer${cases ? ` · ${plural(cases, 'matched case', 'matched cases')}` : ''}`],
+      () => selectFamily(family.edge_id));
+    columns.concept.append(concept.el);
+    columns.skill.append(skill.el);
+    state.links.push({from: concept.el, to: skill.el, family: family.edge_id});
     for (const role of family.role_relevance) {
-      const key = [role.role_family, role.seniority, role.domain].join('|');
-      if (!roles.has(key)) {
-        roles.set(key, graphNode([], role.role_family, `${role.domain} · ${role.seniority}`));
-        columns.role.append(roles.get(key));
+      const name = role.role_family;
+      if (!roles.has(name)) {
+        const node = graphNode('role', [], term(name, name), '', () => setRole(name, true));
+        node.role = name;
+        node.seniority = new Set();
+        node.sub = node.el.children[1];
+        node.el.setAttribute('title', `Show only paths used by ${name} roles`);
+        roles.set(name, node);
+        columns.role.append(node.el);
       }
-      const node = roles.get(key);
-      node.dataset.families = `${node.dataset.families} ${family.edge_id}`.trim();
-      state.links.push({from: skill, to: node, family: family.edge_id});
+      const node = roles.get(name);
+      if (!node.families.has(family.edge_id)) {
+        node.families.add(family.edge_id);
+        node.el.dataset.families = [...node.families].join(' ');
+        state.links.push({from: skill.el, to: node.el, family: family.edge_id});
+      }
+      node.seniority.add(role.seniority);
+      node.sub.textContent = `${plural(node.families.size, 'skill family', 'skill families')} · ${[...node.seniority].join(', ')}`;
     }
   }
   if (state.selected && !families.some((f) => f.edge_id === state.selected)) state.selected = null;
-  applySelection();
+  const total = state.families.length;
+  $('filter-status').textContent = !total ? ''
+    : families.length
+      ? `Showing ${families.length} of ${plural(total, 'skill family', 'skill families')}${state.role ? ` used by ${state.role} roles` : ''}.`
+      : 'No path matches these filters. Choose All Roles or Show all.';
+  drawLinks();
   renderDetail();
 }
 
-function graphNode(families, title, subtitle) {
-  const node = h('button', {type: 'button', class: 'node', 'data-families': families.join(' ')},
+function graphNode(kind, families, title, subtitle, onclick) {
+  const el = h('button', {type: 'button', class: `node node-${kind}`, 'data-families': families.join(' '), onclick},
     h('span', {class: 'node-title'}, title), h('span', {class: 'node-sub'}, subtitle));
-  node.addEventListener('click', () => selectFamily(node.dataset.families.split(' ')[0]));
+  const node = {el, kind, families: new Set(families)};
+  for (const type of ['pointerenter', 'focus']) el.addEventListener(type, () => setHover(node.families));
+  for (const type of ['pointerleave', 'blur']) el.addEventListener(type, () => setHover(null));
+  state.nodes.push(node);
   return node;
+}
+
+function setHover(families) {
+  state.hover = families && families.size ? families : null;
+  paintGraph();
 }
 
 function selectFamily(edgeId) {
   state.selected = edgeId;
-  applySelection();
+  paintGraph();
   renderDetail();
 }
 
-function applySelection() {
-  for (const node of document.querySelectorAll('#graph .node')) {
-    const active = Boolean(state.selected) && node.dataset.families.split(' ').includes(state.selected);
-    node.classList.toggle('active', active);
-    node.classList.toggle('dim', Boolean(state.selected) && !active);
-    node.setAttribute('aria-pressed', String(active));
+/* Highlight state only: the path under the pointer or keyboard focus, else the selected
+   family. Geometry is left alone so the stroke can transition smoothly. */
+function paintGraph() {
+  const focus = state.hover || (state.selected ? new Set([state.selected]) : null);
+  for (const node of state.nodes) {
+    const selected = Boolean(state.selected) && node.families.has(state.selected);
+    const lit = Boolean(focus) && [...node.families].some((id) => focus.has(id));
+    node.el.classList.toggle('active', selected);
+    node.el.classList.toggle('lit', lit && !selected);
+    node.el.classList.toggle('dim', Boolean(focus) && !lit);
+    node.el.setAttribute('aria-pressed', String(node.kind === 'role' ? state.role === node.role : selected));
   }
-  drawLinks();
+  for (const link of state.links) {
+    if (!link.path) continue;
+    const lit = Boolean(focus) && focus.has(link.family);
+    link.path.setAttribute('class', `link${lit ? ' active' : focus ? ' dim' : ''}`);
+  }
 }
 
 function drawLinks() {
   const svg = $('graph-links');
   const box = $('graph').getBoundingClientRect();
   svg.replaceChildren();
-  if (!box.width) return;
-  for (const link of state.links) {
-    const a = link.from.getBoundingClientRect();
-    const b = link.to.getBoundingClientRect();
-    if (b.left <= a.right) continue; // Columns are stacked on narrow screens.
-    const x1 = a.right - box.left;
-    const y1 = a.top + a.height / 2 - box.top;
-    const x2 = b.left - box.left;
-    const y2 = b.top + b.height / 2 - box.top;
-    const mid = (x1 + x2) / 2;
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
-    const active = state.selected === link.family;
-    path.setAttribute('class', `link${active ? ' active' : state.selected ? ' dim' : ''}`);
-    svg.append(path);
+  for (const link of state.links) link.path = null;
+  if (box.width) {
+    for (const link of state.links) {
+      const a = link.from.getBoundingClientRect();
+      const b = link.to.getBoundingClientRect();
+      if (b.left <= a.right) continue; // Columns are stacked on narrow screens.
+      const x1 = a.right - box.left;
+      const y1 = a.top + a.height / 2 - box.top;
+      const x2 = b.left - box.left;
+      const y2 = b.top + b.height / 2 - box.top;
+      const mid = (x1 + x2) / 2;
+      link.path = s('path', {d: `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`});
+      svg.append(link.path);
+    }
   }
+  paintGraph();
 }
 
 function renderDetail() {
@@ -499,8 +830,11 @@ function renderDetail() {
   const family = state.byId.get(state.selected);
   if (!family) {
     mount(root, h('div', {class: 'empty'},
-      'Select a path to open its assumption-delta cards, external skill gaps, and evidence. ',
-      'For an uncued reading of your transfer gap, run the diagnostic battery before opening the cards.'));
+      h('span', null,
+        'Select a path to open its assumption-delta cards, external skill gaps, and evidence. ',
+        'For an uncued reading of your transfer gap, run the diagnostic battery before opening the cards.'),
+      state.families.length ? h('button', {type: 'button', class: 'btn', onclick: () => go('diagnose')},
+        'Open the diagnostic battery', icon('arrow')) : null));
     return;
   }
   // The cards are on screen from here on, whenever that happens: before a battery,
@@ -508,42 +842,60 @@ function renderDetail() {
   recordExposure('cards', family.edge_id);
   const deltas = family.assumption_delta;
   const gaps = family.external_skill_gaps;
+  const callout = (tone, key, label, glyph, text) => h('div', {class: `callout ${tone}`},
+    h('span', {class: 'delta-label'}, icon(glyph), term(key, label)), h('span', null, text));
   mount(root,
-    h('div', {class: 'card'},
+    h('div', {class: 'card family-hero'},
+      h('div', {class: 'chips'}, family.course_concept.canonical_courses.map((course) =>
+        h('span', {class: 'chip'}, course))),
       h('div', {class: 'card-head'},
-        h('h3', null, `${family.course_concept.topic} → ${humanize(family.industry_skill.id)}`),
+        h('h3', null, term(family.course_concept.id, family.course_concept.topic), ' → ',
+          term(family.industry_skill.id, humanize(family.industry_skill.id))),
         h('div', {class: 'row'},
           h('span', {class: 'badge accent'}, term(family.transfer_type, `${humanize(family.transfer_type)} transfer`)),
-          h('span', {class: 'badge', title: 'Review status of this mapping'}, STATUS[family.status] || family.status))),
+          h('span', {class: `status-badge status-${family.status}`, title: 'Review status of this mapping'},
+            term(`status_${family.status}`, STATUS[family.status] || humanize(family.status))))),
       h('p', null, family.industry_skill.observable_task),
       h('div', {class: 'button-row'},
         h('button', {type: 'button', class: 'btn primary', onclick: () => diagnoseFamily(family)},
-          'Diagnose this skill family'))),
+          term('test_yourself', 'Practice this family (cued)'), icon('arrow'))),
+      h('p', {class: 'footnote'},
+        'The applied case arrives with no hint about which method it calls for. These cards are now on record as seen in this browser, so the server will report this family’s applied score as cued practice. For an uncued reading, take the battery before opening a family’s cards.')),
     h('div', {class: 'stack-sm'},
       h('h4', null, term('assumption_delta', 'Assumption-delta cards')),
-      h('div', {class: 'delta-grid'}, deltas.map((delta, i) =>
+      h('div', {class: 'delta-list'}, deltas.map((delta, i) =>
         h('article', {class: 'delta-card'},
-          h('header', null, `Delta ${i + 1} of ${deltas.length}`),
-          h('dl', null, DELTA_FIELDS.map(([key, label, tone]) => [
-            h('dt', {class: tone}, term(key, label)), h('dd', null, delta[key])])))))),
+          h('header', null, `Assumption delta ${i + 1} of ${deltas.length}`,
+            h('span', {class: 'muted'}, 'Textbook → production')),
+          h('div', {class: 'delta-compare'},
+            h('div', {class: 'delta-side ideal'},
+              h('span', {class: 'delta-label'}, icon('book'), term('textbook_assumption', 'Textbook Ideal')),
+              h('span', null, delta.textbook_assumption)),
+            h('div', {class: 'delta-side violation'},
+              h('span', {class: 'delta-label'}, icon('alert'), term('production_violation', 'Production Violation')),
+              h('span', null, delta.production_violation))),
+          h('div', {class: 'callouts'},
+            callout('detect', 'detection_method', 'Detection Method', 'search', delta.detection_method),
+            callout('consequence', 'consequence', 'Consequence', 'alert', delta.consequence),
+            callout('response', 'justified_response', 'Justified Production Response', 'check', delta.justified_response)))))),
+    h('div', {class: 'gap-strip'},
+      h('h4', null, term('external_skill_gaps', 'External Skill Gaps')),
+      gaps.length
+        ? [h('div', {class: 'chips'}, gaps.map((gap) => h('span', {class: 'chip gap'}, gap))),
+          h('p', {class: 'footnote'}, 'This skill also needs the above, which the mapped coursework does not teach.')]
+        : h('p', {class: 'muted'}, 'No evidenced external prerequisite is recorded for this path.')),
     h('div', {class: 'split'},
-      h('div', {class: 'card'},
-        h('h4', null, term('external_skill_gaps', 'External skill gaps')),
-        gaps.length
-          ? [h('p', {class: 'muted'}, 'This skill also needs the following, which the mapped coursework does not teach.'),
-            h('ul', {class: 'gap-list'}, gaps.map((gap) => h('li', null, gap)))]
-          : h('p', {class: 'muted'}, 'No evidenced external prerequisite is recorded for this path.')),
       h('div', {class: 'card'},
         h('h4', null, term('role_relevance', 'Role relevance')),
         h('ul', {class: 'gap-list'}, family.role_relevance.map((role) =>
           h('li', null, `${role.role_family} · ${role.domain} · ${role.seniority}`))),
-        h('p', {class: 'footnote'}, state.roleNote))),
-    h('div', {class: 'card'},
-      h('h4', null, term('evidence', 'Evidence')),
-      h('ul', {class: 'gap-list'}, family.evidence.map((record) => h('li', null,
-        record.source_uri.startsWith('https://')
-          ? h('a', {href: record.source_uri, target: '_blank', rel: 'noopener noreferrer'}, record.note)
-          : record.note)))));
+        h('p', {class: 'footnote'}, state.roleNote)),
+      h('div', {class: 'card'},
+        h('h4', null, term('evidence', 'Evidence')),
+        h('ul', {class: 'gap-list'}, family.evidence.map((record) => h('li', null,
+          record.source_uri.startsWith('https://')
+            ? h('a', {href: record.source_uri, target: '_blank', rel: 'noopener noreferrer'}, record.note)
+            : record.note))))));
 }
 
 async function searchCourses(event) {
@@ -553,17 +905,22 @@ async function searchCourses(event) {
   await guarded(async () => {
     const result = await api(`/api/graph/map-course?label=${encodeURIComponent(label)}`);
     state.visible = new Set(result.matches.map((match) => match.edge_id));
+    state.quick = null;
     $('search-status').textContent = result.matches.length
       ? `${result.matches.length} mapped path${result.matches.length === 1 ? '' : 's'} for “${label}”.`
       : `No mapped path for “${label}” yet. Coursework outside the graph is not assumed to transfer.`;
+    renderFilters();
     renderGraph();
   });
 }
 
 function resetSearch() {
   state.visible = null;
+  state.quick = null;
+  state.role = null;
   $('course-label').value = '';
   $('search-status').textContent = '';
+  renderFilters();
   renderGraph();
 }
 
@@ -579,6 +936,7 @@ function resetDrill() {
   state.drill = {stage: 'idle', batteryId: null, total: 0, committed: 0, item: null, cases: [],
     responses: [], marks: {}, scale: '', pending: false};
   state.gap = null;
+  state.gapMarks = null;
   renderDrill();
   renderGap();
 }
@@ -681,7 +1039,7 @@ function renderDrill() {
         : 'Write your answer.'});
     mount(root,
       orderTrack(drill),
-      h('h4', null, far ? term('far', 'Applied case · uncued') : term('near', 'Textbook item')),
+      h('h4', null, far ? term('far', 'Applied case') : term('near', 'Textbook item')),
       h('p', {class: 'prompt'}, item.prompt),
       h('label', {for: 'drill-response'}, 'Your response'),
       box,
@@ -722,7 +1080,7 @@ function ratingCase(drill, c, index) {
   const head = [
     h('div', {class: 'card-head'},
       h('h3', null, `Case ${index + 1}: ${family ? humanize(family.industry_skill.id) : c.pair_id}`),
-      h('span', {class: 'badge', title: exposed
+      h('span', {class: `badge ${exposed ? 'warn' : 'neutral'}`, title: exposed
         ? `Committed after you had seen ${c.far_exposure.sources.map((source) => EXPOSURE_SOURCES[source] || source).join(', ')}.`
         : 'No earlier view of the matching cards, textbook item, or feedback was recorded.'},
       exposed ? 'Applied case · cued practice' : 'Applied case · no prior exposure recorded')),
@@ -790,21 +1148,21 @@ async function computeGap() {
   const drill = state.drill;
   await guarded(async () => {
     // Marks only. The server scores them against the pairs, order, and weights it froze.
-    state.gap = await api('/api/transfer/gap', {
-      battery_id: drill.batteryId,
-      marks: Object.fromEntries(drill.cases.map((c) => [c.pair_id,
-        {far_correct: drill.marks[c.pair_id].far, near_correct: drill.marks[c.pair_id].near}])),
-    });
+    const marks = Object.fromEntries(drill.cases.map((c) => [c.pair_id,
+      {far_correct: drill.marks[c.pair_id].far, near_correct: drill.marks[c.pair_id].near}]));
+    state.gap = await api('/api/transfer/gap', {battery_id: drill.batteryId, marks});
+    state.gapMarks = marks; // The marks this gap was scored from, as sent.
     renderGap();
     $('gap-card').scrollIntoView({block: 'start'});
   });
 }
 
-/* ---------------------------------------------------------------- 2b. gap plot */
+/* ---------------------------------------------------------------- 2b. charts */
 
-function showTooltip(target, title, lines, pointer) {
+function showTooltip(target, title, rows, pointer) {
   const tip = $('tooltip');
-  mount(tip, h('b', null, title), lines.map((line) => h('div', null, line)));
+  mount(tip, h('div', {class: 'tip-title'}, title), rows.map((row) => h('div', {class: 'tip-row'},
+    h('span', {class: `tip-key ${row.tone || ''}`}), h('b', null, row.value), row.label)));
   tip.hidden = false;
   const anchor = target.getBoundingClientRect();
   const x = pointer ? pointer.clientX + 14 : anchor.left + anchor.width / 2;
@@ -815,36 +1173,156 @@ function showTooltip(target, title, lines, pointer) {
 
 function hideTooltip() { $('tooltip').hidden = true; }
 
-function intervalChart({title, subtitle, min, max, ticks, rows, legend}) {
-  const at = (value) => `${((value - min) / (max - min)) * 100}%`;
-  const gridlines = () => ticks.map((tick) =>
-    h('span', {class: `gridline${tick === 0 ? ' zero' : ''}`, style: `left:${at(tick)}`}));
-  return h('figure', {class: 'chart', style: 'margin:0'},
+/* One row of a plot. Horizontal positions are percentages of the scale and vertical
+   positions percentages of the row, so the plot stretches with its container while
+   text and marks keep their pixel size. */
+function plotRow({min, max, ticks}, {marks = [], span = null, bars = [], markers = []}) {
+  const at = (value) => `${(((Math.max(min, Math.min(max, value)) - min) / (max - min)) * 100).toFixed(2)}%`;
+  const svg = s('svg', {class: 'plot', 'aria-hidden': 'true', focusable: 'false'});
+  for (const tick of ticks) {
+    svg.append(s('line', {class: tick === 0 && min < 0 ? 'grid zero' : 'grid',
+      x1: at(tick), x2: at(tick), y1: '0%', y2: '100%'}));
+  }
+  for (const bar of bars) {
+    svg.append(s('rect', {class: `bar ${bar.tone}`, x: at(Math.min(bar.from, bar.to)),
+      width: `${((Math.abs(bar.to - bar.from) / (max - min)) * 100).toFixed(2)}%`,
+      y: '50%', height: 16, rx: 2.5, transform: 'translate(0 -8)'}));
+  }
+  for (const marker of markers) {
+    svg.append(s('rect', {class: marker.tone, x: at(marker.value), y: '50%', width: 2, height: 24,
+      transform: 'translate(-1 -12)'}));
+  }
+  const spanned = span && span.from !== span.to;
+  if (spanned) {
+    // The connecting delta bar runs from the Far score to the Near score.
+    svg.append(s('line', {class: 'span', x1: at(span.from), x2: at(span.to), y1: span.y, y2: span.y}));
+    for (const mark of marks) {
+      svg.append(s('line', {class: 'drop', x1: at(mark.value), x2: at(mark.value), y1: mark.y, y2: span.y}));
+    }
+  }
+  for (const mark of marks) {
+    if (!mark.interval) continue;
+    const [low, high] = mark.interval;
+    svg.append(s('line', {class: `whisker ${mark.tone}`, x1: at(low), x2: at(high), y1: mark.y, y2: mark.y}));
+    for (const end of [low, high]) {
+      svg.append(s('rect', {class: `cap ${mark.tone}`, x: at(end), y: mark.y, width: 2, height: 10,
+        transform: 'translate(-1 -5)'}));
+    }
+  }
+  if (spanned && span.label) {
+    const middle = (span.from + span.to) / 2;
+    const share = (middle - min) / (max - min);
+    svg.append(s('text', {class: 'span-label', x: at(middle), y: span.y,
+      'text-anchor': share < 0.08 ? 'start' : share > 0.92 ? 'end' : 'middle'}, span.label));
+  }
+  for (const mark of marks) {
+    svg.append(s('circle', {class: `dot ${mark.tone}`, cx: at(mark.value), cy: mark.y, r: 6}));
+  }
+  return svg;
+}
+
+function chartRow(scale, row) {
+  if (row.divider) return h('div', {class: 'chart-divider'}, row.divider);
+  const track = h('div', {class: `track ${row.size || ''}`, tabindex: '0', role: 'img', 'aria-label': row.aria},
+    plotRow(scale, row.plot));
+  track.addEventListener('pointermove', (event) => showTooltip(track, row.name, row.tip, event));
+  track.addEventListener('pointerleave', hideTooltip);
+  track.addEventListener('focus', () => showTooltip(track, row.name, row.tip));
+  track.addEventListener('blur', hideTooltip);
+  return h('div', {class: 'chart-row'},
+    h('div', {class: 'name'}, row.label), track, h('div', {class: 'value'}, row.values));
+}
+
+function chartFigure({title, badge, subtitle, legend, scale, rows, axisTitle}) {
+  const {min, max, ticks} = scale;
+  const axis = s('svg', {class: 'plot', 'aria-hidden': 'true', focusable: 'false'}, ticks.map((tick) =>
+    s('text', {class: 'tick-label', x: `${(((tick - min) / (max - min)) * 100).toFixed(2)}%`, y: 14,
+      'text-anchor': 'middle'}, String(tick).replace('-', '−'))));
+  return h('figure', {class: 'chart'},
     h('figcaption', null,
-      h('div', {class: 'chart-title'}, title), h('div', {class: 'chart-sub'}, subtitle)),
+      h('div', {class: 'chart-title'}, title, badge || null),
+      subtitle ? h('div', {class: 'chart-sub'}, subtitle) : null),
     legend ? h('div', {class: 'legend'}, legend) : null,
-    rows.map((row) => {
-      const [low, high] = row.interval;
-      const reading = [`Score ${fmt2(row.value)}`, `95% interval ${fmt2(low)} to ${fmt2(high)}`];
-      const track = h('div', {class: 'track', tabindex: '0', role: 'img',
-        'aria-label': `${row.name}: ${reading.join(', ')}`},
-      gridlines(),
-      h('span', {class: 'interval',
-        style: `left:${at(low)};width:calc(${at(high)} - ${at(low)});background:${row.color}`}),
-      h('span', {class: 'dot', style: `left:${at(row.value)};background:${row.color}`}));
-      track.addEventListener('pointermove', (event) => showTooltip(track, row.name, reading, event));
-      track.addEventListener('pointerleave', hideTooltip);
-      track.addEventListener('focus', () => showTooltip(track, row.name, reading));
-      track.addEventListener('blur', hideTooltip);
-      return h('div', {class: 'chart-row'},
-        h('span', {class: 'name'}, h('span', {class: 'swatch', style: `background:${row.color}`}), row.label),
-        track,
-        h('span', {class: 'value'}, h('b', null, fmt2(row.value)), ` [${fmt2(low)}, ${fmt2(high)}]`));
-    }),
-    h('div', {class: 'chart-axis', 'aria-hidden': 'true'},
-      h('span'),
-      h('div', {class: 'ticks'}, ticks.map((tick) => h('span', {class: 'tick', style: `left:${at(tick)}`}, tick))),
-      h('span', {class: 'value-spacer'})));
+    h('div', {class: 'chart-body'},
+      rows.map((row) => chartRow(scale, row)),
+      h('div', {class: 'chart-axis', 'aria-hidden': 'true'},
+        h('span'), h('div', {class: 'axis-track'}, axis), h('span'))),
+    axisTitle ? h('div', {class: 'axis-title'}, axisTitle) : null);
+}
+
+/* The dumbbell and forest figures plus their table twin, shared by a real battery and
+   the synthetic preview. Each group carries N, F, and D as {value, interval}. Cases are
+   single marked responses, so they are drawn without an interval. */
+function gapFigures({groups, cases = [], farName, farLabel, subtitle, digits = 2}) {
+  const fmt = (value) => value.toFixed(digits);
+  const range = (e) => `[${fmt(e.interval[0])}, ${fmt(e.interval[1])}]`;
+  const spoken = (e) => `${fmt(e.value)}, 95% interval ${fmt(e.interval[0])} to ${fmt(e.interval[1])}`;
+  const verdict = (correct) => (correct ? 'correct' : 'not yet');
+  const unit = {min: 0, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1]};
+  const signed = {min: -1, max: 1, ticks: [-1, -0.5, 0, 0.5, 1]};
+  const lanes = (near, far) => [{...near, y: '30%', tone: 'near'}, {...far, y: '70%', tone: 'far'}];
+  const groupLabel = (g) => [h('b', null, g.name), g.sub ? h('span', {class: 'muted'}, g.sub) : null];
+
+  const scoreRows = groups.map((g) => ({
+    name: g.name, size: 'lanes', label: groupLabel(g),
+    aria: `${g.name}. Near (classroom) ${spoken(g.N)}. ${farName} ${spoken(g.F)}. Delta transfer ${fmt(g.D.value)}.`,
+    plot: {marks: lanes(g.N, g.F), span: {from: g.F.value, to: g.N.value, y: '50%', label: `Δ ${fmt(g.D.value)}`}},
+    values: [
+      h('span', null, h('span', {class: 'swatch near'}), h('b', null, fmt(g.N.value)), ` ${range(g.N)}`),
+      h('span', null, h('span', {class: 'swatch far'}), h('b', null, fmt(g.F.value)), ` ${range(g.F)}`)],
+    tip: [
+      {tone: 'near', value: fmt(g.N.value), label: `Near · 95% interval ${fmt(g.N.interval[0])} to ${fmt(g.N.interval[1])}`},
+      {tone: 'far', value: fmt(g.F.value), label: `Far · 95% interval ${fmt(g.F.interval[0])} to ${fmt(g.F.interval[1])}`},
+      {value: fmt(g.D.value), label: 'Δ transfer (Near − Far)'}],
+  }));
+  const caseRows = cases.map((c) => ({
+    name: c.name, size: 'lanes',
+    label: [h('span', null, c.name), c.badge
+      ? h('span', {class: `badge ${c.badge.tone}`, title: c.badge.title}, c.badge.label) : null],
+    aria: `${c.name}. Near ${verdict(c.near)}. Far ${verdict(c.far)}.${c.badge ? ` ${c.badge.text}.` : ''}`,
+    plot: {marks: lanes({value: Number(c.near)}, {value: Number(c.far)}),
+      span: {from: Number(c.far), to: Number(c.near), y: '50%'}},
+    values: [
+      h('span', null, h('span', {class: 'swatch near'}), `Near ${verdict(c.near)}`),
+      h('span', null, h('span', {class: 'swatch far'}), `Far ${verdict(c.far)}`)],
+    tip: [
+      {tone: 'near', value: verdict(c.near), label: 'Near · one marked response'},
+      {tone: 'far', value: verdict(c.far), label: 'Far · one marked response'},
+      ...(c.badge ? [{value: c.badge.text, label: c.badge.title}] : [])],
+  }));
+  const scores = chartFigure({
+    title: 'Near vs Far absolute scores', subtitle, scale: unit,
+    axisTitle: 'Share of matched items marked correct (0 to 1)',
+    legend: [
+      h('span', null, h('span', {class: 'swatch near'}), term('near', 'Near (classroom)')),
+      h('span', null, h('span', {class: 'swatch far'}), farLabel),
+      h('span', null, h('span', {class: 'key-line'}), term('interval_95', '95% interval')),
+      h('span', null, h('span', {class: 'key-span'}), deltaSymbol(), ' = Near − Far')],
+    rows: caseRows.length
+      ? [...scoreRows, {divider: 'By case · one marked response per context, so no interval'}, ...caseRows]
+      : scoreRows,
+  });
+  const gaps = chartFigure({
+    title: 'Near minus Far',
+    badge: h('span', {class: 'badge accent'}, term('observed_battery_gap', 'Observed Battery Gap')),
+    subtitle: [deltaSymbol(), ' = Near − Far. Right of zero, classroom performance is ahead of applied performance.'],
+    scale: signed, axisTitle: 'Near − Far (−1 to 1)',
+    rows: groups.map((g) => ({
+      name: g.name, label: groupLabel(g),
+      aria: `${g.name}. Observed battery gap ${spoken(g.D)}.`,
+      plot: {marks: [{...g.D, y: '50%', tone: 'ink'}]},
+      values: [h('span', null, h('b', null, fmt(g.D.value)), ` ${range(g.D)}`)],
+      tip: [{value: fmt(g.D.value),
+        label: `Δ transfer · 95% interval ${fmt(g.D.interval[0])} to ${fmt(g.D.interval[1])}`}],
+    })),
+  });
+  const cell = (e) => h('td', {class: 'num'}, `${fmt(e.value)} ${range(e)}`);
+  const table = h('div', {class: 'table-wrap'}, h('table', null,
+    h('caption', {class: 'footnote', style: 'text-align:left'}, 'Table view: score and 95% interval for every mark in the charts.'),
+    h('thead', null, h('tr', null, h('th', null, 'Group'), h('th', {class: 'num'}, 'Near (classroom)'),
+      h('th', {class: 'num'}, farName), h('th', {class: 'num'}, 'Observed battery gap (Near − Far)'))),
+    h('tbody', null, groups.map((g) => h('tr', null, h('td', null, g.name), cell(g.N), cell(g.F), cell(g.D))))));
+  return [scores, gaps, table];
 }
 
 function renderGap() {
@@ -858,19 +1336,31 @@ function renderGap() {
   // The Far label follows the server's per-observation exposure record, never a default.
   const uncued = gap.far_exposure.far_score_label === 'uncued';
   const farName = uncued ? 'Far (uncued applied)' : 'Far (applied, cued practice)';
-  const cuedCases = (gap.far_observations || []).filter((o) => o.sources.length);
+  const observations = gap.far_observations || [];
+  const cuedCases = observations.filter((o) => o.sources.length);
+  const seen = (o) => o.sources.map((source) => EXPOSURE_SOURCES[source] || source).join(', ');
   // Labels reach this client with the completed battery, never from the graph.
   const caseName = (pairId) => {
     const rated = state.drill.cases.find((c) => c.pair_id === pairId);
     const family = rated && state.byId.get(rated.skill_family);
     return family ? humanize(family.industry_skill.id) : pairId;
   };
-  const near = {name: 'Near (classroom)', label: term('near', 'Near · classroom'),
-    color: 'var(--series-near)', value: gap.N, interval: gap.ci95.N};
-  const far = {name: farName, label: term('far', uncued ? 'Far · uncued applied' : 'Far · applied, cued practice'),
-    color: 'var(--series-far)', value: gap.F, interval: gap.ci95.F};
-  const delta = {name: 'Observed battery gap', label: 'Near − Far',
-    color: 'var(--text)', value: gap.Delta_transfer, interval: gap.ci95.Delta_transfer};
+  // One row per case: the marks this gap was scored from, with the exposure status the
+  // server recorded for that case when its applied response was committed.
+  const cases = Object.entries(state.gapMarks || {}).map(([pairId, marks]) => {
+    const observation = observations.find((o) => o.pair_id === pairId);
+    const cued = Boolean(observation) && observation.sources.length > 0;
+    return {
+      name: caseName(pairId), near: marks.near_correct, far: marks.far_correct,
+      badge: observation ? {
+        tone: cued ? 'warn' : 'neutral',
+        text: cued ? 'Cued practice' : 'No prior exposure recorded',
+        label: cued ? term('exposure_cued', 'Cued practice') : term('exposure_none', 'No prior exposure recorded'),
+        title: cued ? `Committed after you had seen ${seen(observation)}.`
+          : 'No earlier view of the matching cards, textbook item, or feedback was recorded.',
+      } : null,
+    };
+  });
   const forecast = Object.entries(gap.pfa.next_response);
   const conceptName = (id) => {
     const family = state.families.find((f) => f.concept_id === id);
@@ -881,28 +1371,15 @@ function renderGap() {
     uncued ? null : h('div', {class: 'notice'},
       h('strong', null, 'Practice run, not an uncued measurement'),
       `${gap.far_exposure.exposed_observations} of ${gap.far_exposure.far_observations} applied cases were committed after you had already seen matching material, so the applied score is cued.`,
-      h('ul', {class: 'gap-list'}, cuedCases.map((o) => h('li', null,
-        `${caseName(o.pair_id)}: seen ${o.sources.map((source) => EXPOSURE_SOURCES[source] || source).join(', ')}`)))),
-    intervalChart({
-      title: 'Absolute scores',
-      subtitle: `Weighted share of ${items} matched item${items === 1 ? '' : 's'} per context marked correct, on a 0 to 1 scale.`,
-      min: 0, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1], rows: [near, far],
-      legend: [
-        h('span', null, h('span', {class: 'swatch', style: 'background:var(--series-near)'}), 'Near (classroom)'),
-        h('span', null, h('span', {class: 'swatch', style: 'background:var(--series-far)'}), farName),
-        h('span', null, h('span', {class: 'key-line'}), '95% interval')],
+      h('ul', {class: 'gap-list'}, cuedCases.map((o) => h('li', null, `${caseName(o.pair_id)}: seen ${seen(o)}`)))),
+    gapFigures({
+      groups: [{name: 'This battery', sub: plural(items, 'matched case', 'matched cases'),
+        N: {value: gap.N, interval: gap.ci95.N}, F: {value: gap.F, interval: gap.ci95.F},
+        D: {value: gap.Delta_transfer, interval: gap.ci95.Delta_transfer}}],
+      cases, farName,
+      farLabel: term('far', uncued ? 'Far · uncued applied' : 'Far · applied, cued practice'),
+      subtitle: `Weighted share of ${plural(items, 'matched item', 'matched items')} per context marked correct, on a 0 to 1 scale.`,
     }),
-    intervalChart({
-      title: 'Observed Battery Gap',
-      subtitle: 'Δ transfer = Near − Far. Above zero, classroom performance is ahead of applied performance.',
-      min: -1, max: 1, ticks: [-1, -0.5, 0, 0.5, 1], rows: [delta],
-    }),
-    h('div', {class: 'table-wrap'}, h('table', null,
-      h('thead', null, h('tr', null, h('th', null, 'Measure'), h('th', {class: 'num'}, 'Score'),
-        h('th', {class: 'num'}, '95% interval'))),
-      h('tbody', null, [near, far, delta].map((row) => h('tr', null,
-        h('td', null, row.name), h('td', {class: 'num'}, fmt2(row.value)),
-        h('td', {class: 'num'}, `${fmt2(row.interval[0])} to ${fmt2(row.interval[1])}`)))))),
     h('ul', {class: 'footnote'},
       h('li', null, 'Label: ', h('code', null, gap.provenance), '. ', gap.calibration),
       h('li', null, `Intervals: ${gap.interval_method}. A short battery gives wide intervals, and that width is the honest reading.`),
@@ -922,30 +1399,98 @@ function renderGap() {
         `Near and Far are tracked as separate states, and the Far state is never started from Near results (isolation check ${gap.pfa.context_isolation_check}). Forecasts use uncalibrated default parameters.`)));
 }
 
-/* ---------------------------------------------------------------- 2c. EVSI */
+/* ---------------------------------------------------------------- 2c. methodology preview */
+
+/* A guided look at the charts on the offline simulator's numbers. It draws constants
+   only: no request is made, and the battery, its marks, and the exposure history are
+   neither read nor written. */
+function renderPreview() {
+  const root = $('gap-preview');
+  if (!state.preview) {
+    root.replaceChildren();
+    return;
+  }
+  const estimate = ([value, low, high]) => ({value, interval: [low, high]});
+  const all = SYNTHETIC_PREVIEW.groups[0];
+  const three = (value) => value.toFixed(3);
+  mount(root,
+    h('div', {class: 'notice synthetic', role: 'note'},
+      h('strong', null, term('synthetic', 'Synthetic benchmark. Not your data, and not any student’s.')),
+      h('span', null,
+        `These are ${SYNTHETIC_PREVIEW.learners} simulated held-out learners on ${SYNTHETIC_PREVIEW.pairs} matched pairs from the offline benchmark (`,
+        h('code', null, SYNTHETIC_PREVIEW.source),
+        '). They describe the simulator only. This preview makes no request and leaves your battery and exposure history untouched.')),
+    gapFigures({
+      groups: SYNTHETIC_PREVIEW.groups.map((g) => ({name: g.label, sub: `${g.learners} simulated learners`,
+        N: estimate(g.N), F: estimate(g.F), D: estimate(g.Delta_transfer)})),
+      farName: 'Far (simulated applied)',
+      farLabel: term('far', 'Far · simulated applied'),
+      subtitle: 'Synthetic benchmark. Equal-weight share of matched items answered correctly by simulated learners, on a 0 to 1 scale.',
+      digits: 3,
+    }),
+    h('div', {class: 'stack-sm'},
+      h('h4', null, 'How to read it'),
+      h('ol', {class: 'guide'},
+        h('li', null, h('b', null, 'Near (classroom). '),
+          `The blue dot is the share of matched textbook items answered correctly: ${three(all.N[0])} here. Its whisker is the 95% interval.`),
+        h('li', null, h('b', null, 'Far (applied). '),
+          `The orange dot shows the share of applied cases answered correctly. Across both orders it is ${three(all.F[0])}.`),
+        h('li', null, h('b', null, 'The connecting bar is ', deltaSymbol(), '. '),
+          `Near − Far = ${three(all.Delta_transfer[0])}, with a 95% interval of ${three(all.Delta_transfer[1])} to ${three(all.Delta_transfer[2])}. Both absolute scores stay on the chart, because a gap can also shrink when classroom performance drops.`),
+        h('li', null, h('b', null, 'Order arms. '),
+          'The simulator plants a cueing effect when textbook items come first, which lifts Far in the near-first arm. That is why your battery always runs applied cases before textbook items.'),
+        h('li', null, h('b', null, 'What it is not. '),
+          'Item difficulties are uncalibrated, so this is an observed battery gap. It is not an employment or readiness estimate.'))),
+    h('p', {class: 'footnote'},
+      `Intervals: ${SYNTHETIC_PREVIEW.interval_method}. Your own chart appears above once you complete a battery, and a short battery will show much wider intervals.`));
+}
+
+function setGapPreview(open) {
+  state.preview = open;
+  const box = $('gap-preview-box');
+  if (box.open !== open) box.open = open;
+  const button = $('gap-preview-run');
+  button.textContent = open ? 'Hide Guided Illustrative Gap Preview' : 'Run Guided Illustrative Gap Preview';
+  button.setAttribute('aria-expanded', String(open));
+  renderPreview();
+}
+
+/* ---------------------------------------------------------------- 2d. EVSI */
+
+let evsiRevision = 0;
 
 function numberInput(id, value, max) {
-  return h('input', {type: 'number', id, value, min: 0, max, step: 0.05, 'aria-label': humanize(id)});
+  return h('input', {type: 'number', id, value, min: 0, max, step: 0.05, 'aria-label': humanize(id),
+    oninput: evsiChanged});
 }
 
 function renderEvsiForm() {
-  const stateHead = STATES.map((s) => h('th', {class: 'num'}, term(s)));
+  const stateHead = STATES.map((st) => h('th', {class: 'num'}, term(st)));
   mount($('evsi'),
-    h('fieldset', {class: 'stack-sm'},
-      h('legend', null, 'What do you think is holding you back? Set your prior.'),
-      STATES.map((s) => {
-        const output = h('output', {id: `belief-out-${s}`, for: `belief-${s}`});
-        return h('div', {class: 'slider-row'},
-          h('label', {for: `belief-${s}`, title: STATE_HELP[s]}, term(s)),
-          h('input', {type: 'range', id: `belief-${s}`, min: 0, max: 100, value: 50, oninput: syncBelief}),
-          output);
-      }),
-      h('p', {class: 'footnote'}, STATES.map((s) => `${LABELS[s]}: ${STATE_HELP[s]}`).join(' '))),
-    h('div', {class: 'stack-sm'},
-      h('label', {for: 'evsi-family'}, 'Skill family'),
-      h('select', {id: 'evsi-family'},
-        h('option', {value: ''}, 'No skill family (curriculum actions only)'),
-        state.families.map((f) => h('option', {value: f.edge_id}, humanize(f.industry_skill.id))))),
+    h('div', {class: 'evsi-inputs'},
+      h('fieldset', {class: 'stack-sm'},
+        h('legend', null, term('prior_belief', 'Prior belief: what do you think is holding you back?')),
+        STATES.map((st, index) => h('div', {class: 'slider-row'},
+          h('label', {for: `belief-${st}`, title: STATE_HELP[st]}, term(st, SLIDER_LABELS[st])),
+          h('input', {type: 'range', id: `belief-${st}`, min: 0, max: 100, step: 1, value: 33,
+            oninput: (event) => setBelief(index, event.target.valueAsNumber / 100)}),
+          h('output', {id: `belief-out-${st}`, for: `belief-${st}`}))),
+        h('p', {class: 'footnote'},
+          'Moving one slider rescales the other two, so the three always sum to 1. ',
+          STATES.map((st) => `${LABELS[st]}: ${STATE_HELP[st]}`).join(' '))),
+      h('fieldset', {class: 'stack-sm'},
+        h('legend', null, term('probe_cost', 'Probe cost, in the same units as the losses')),
+        PROBES.map((probe) => h('div', {class: 'slider-row'},
+          h('label', {for: `cost-${probe}`}, SLIDER_LABELS[probe]),
+          h('input', {type: 'range', id: `cost-${probe}`, min: 0, max: 0.5, step: 0.01,
+            value: EVSI_DEFAULTS.probes[probe].cost, oninput: evsiChanged}),
+          h('output', {id: `cost-out-${probe}`, for: `cost-${probe}`}))),
+        h('div', {class: 'stack-sm'},
+          h('label', {for: 'evsi-family'}, 'Skill family'),
+          h('select', {id: 'evsi-family', onchange: evsiChanged},
+            h('option', {value: ''}, 'No skill family (curriculum actions only)'),
+            state.families.map((f) => h('option', {value: f.edge_id}, humanize(f.industry_skill.id))))))),
+    h('div', {id: 'evsi-live', class: 'stack', 'aria-live': 'polite'}),
     h('details', null,
       h('summary', null, 'Decision assumptions'),
       h('div', {class: 'stack', style: 'margin-top:10px'},
@@ -956,44 +1501,170 @@ function renderEvsiForm() {
           h('thead', null, h('tr', null, h('th', null, 'Terminal action'), stateHead)),
           h('tbody', null, Object.entries(EVSI_DEFAULTS.losses).map(([action, losses]) => h('tr', null,
             h('td', null, LABELS[action]),
-            STATES.map((s) => h('td', {class: 'num'}, numberInput(`loss-${action}-${s}`, losses[s])))))))),
+            STATES.map((st) => h('td', {class: 'num'}, numberInput(`loss-${action}-${st}`, losses[st])))))))),
         h('div', {class: 'table-wrap'}, h('table', null,
           h('caption', {class: 'footnote', style: 'text-align:left'}, 'Chance of an unaided pass on each probe when the true gap is…'),
           h('thead', null, h('tr', null, h('th', null, 'Probe'),
-            STATES.map((s) => h('th', {class: 'num'}, term(s))), h('th', {class: 'num'}, 'Cost'))),
+            STATES.map((st) => h('th', {class: 'num'}, term(st))))),
           h('tbody', null, Object.entries(EVSI_DEFAULTS.probes).map(([probe, spec]) => h('tr', null,
             h('td', null, LABELS[probe]),
-            STATES.map((s) => h('td', {class: 'num'}, numberInput(`pass-${probe}-${s}`, spec.pass[s], 1))),
-            h('td', {class: 'num'}, numberInput(`cost-${probe}`, spec.cost))))))))),
+            STATES.map((st) => h('td', {class: 'num'}, numberInput(`pass-${probe}-${st}`, spec.pass[st], 1)))))))))),
     h('div', {class: 'button-row'},
-      h('button', {type: 'button', class: 'btn primary', onclick: runEvsi}, 'Find my next step')),
+      h('button', {type: 'button', id: 'evsi-submit', class: 'btn primary', onclick: runEvsi}, 'Find my next step'),
+      h('span', {class: 'footnote'}, 'Asks the server for the ranked probes, their pass and fail branches, and any external resources.')),
     h('div', {id: 'evsi-result', class: 'stack', 'aria-live': 'polite'}));
   syncBelief();
 }
 
-function belief() {
-  const raw = STATES.map((s) => Number($(`belief-${s}`).value));
-  const total = raw.reduce((a, b) => a + b, 0);
-  return total ? raw.map((value) => value / total) : null;
+/* Set one prior and rescale the other two in proportion, so the three always sum to 1. */
+function setBelief(index, share) {
+  const value = Math.max(0, Math.min(1, share));
+  const others = STATES.map((_, i) => i).filter((i) => i !== index);
+  const rest = others.reduce((sum, i) => sum + state.belief[i], 0);
+  for (const i of others) {
+    state.belief[i] = rest > 0 ? (state.belief[i] * (1 - value)) / rest : (1 - value) / others.length;
+  }
+  state.belief[index] = value;
+  syncBelief();
 }
 
 function syncBelief() {
-  const shares = belief();
-  STATES.forEach((s, i) => { $(`belief-out-${s}`).textContent = shares ? fmt2(shares[i]) : '–'; });
+  STATES.forEach((st, i) => {
+    $(`belief-${st}`).value = Math.round(state.belief[i] * 100);
+    $(`belief-out-${st}`).textContent = fmt2(state.belief[i]);
+  });
+  evsiChanged();
+}
+
+/* An input changed: an earlier server result no longer matches what is on screen. */
+function evsiChanged() {
+  evsiRevision++;
+  $('evsi-result').replaceChildren();
+  updateEvsiLive();
+}
+
+function evsiRequest() {
+  const values = (prefix) => Object.fromEntries(STATES.map((st) => [st, $(`${prefix}-${st}`).valueAsNumber]));
+  const request = {
+    belief: Object.fromEntries(STATES.map((st, i) => [st, state.belief[i]])),
+    losses: Object.fromEntries(ACTIONS.map((action) => [action, values(`loss-${action}`)])),
+    probes: PROBES.map((probe) => ({
+      probe, pass_given_state: values(`pass-${probe}`), cost: $(`cost-${probe}`).valueAsNumber})),
+  };
+  if ($('evsi-family').value) request.edge_id = $('evsi-family').value;
+  return request;
+}
+
+function validEvsiRequest(request) {
+  const nonnegative = (n) => Number.isFinite(n) && n >= 0;
+  return Object.values(request.belief).every(nonnegative)
+    && Object.values(request.losses).every((loss) => Object.values(loss).every(nonnegative))
+    && request.probes.every((design) => nonnegative(design.cost)
+      && Object.values(design.pass_given_state).every((q) => nonnegative(q) && q <= 1));
+}
+
+/* Match the server's one-step rule: a probe's value is the expected reduction in
+   terminal decision loss minus its cost. */
+function estimateEvsi(request) {
+  const family = request.edge_id ? state.byId.get(request.edge_id) : null;
+  const eligible = ACTIONS.filter((action) => action !== 'external_prerequisite_resource'
+    || Boolean(family && family.external_skill_gaps.length));
+  const prior = STATES.map((st) => request.belief[st]);
+  const pass = (design) => STATES.map((st) => design.pass_given_state[st]);
+
+  const best = (masses) => {
+    let choice = null;
+    for (const action of eligible) {
+      const risk = STATES.reduce((sum, st, i) => sum + masses[i] * request.losses[action][st], 0);
+      if (!choice || risk < choice.risk) choice = {action, risk};
+    }
+    return choice;
+  };
+  const now = best(prior);
+  const probes = request.probes.map((design) => {
+    const chance = pass(design);
+    let posterior = 0;
+    for (const passed of [true, false]) {
+      const joint = prior.map((p, i) => p * (passed ? chance[i] : 1 - chance[i]));
+      if (joint.reduce((sum, mass) => sum + mass, 0)) posterior += best(joint).risk;
+    }
+    const gross = Math.max(0, now.risk - posterior);
+    return {probe: design.probe, gross_evsi: gross, cost: design.cost, net_evsi: gross - design.cost};
+  });
+  let chosen = null;
+  for (const probe of probes) if (!chosen || probe.net_evsi > chosen.net_evsi) chosen = probe;
+  const acquire = Boolean(chosen) && chosen.net_evsi > 1e-12;
+  return {decision_type: acquire ? 'probe' : 'terminal_action',
+    decision: acquire ? chosen.probe : now.action,
+    current_terminal_action: now.action, prior_risk: now.risk, probes};
+}
+
+function updateEvsiLive() {
+  const request = evsiRequest();
+  for (const design of request.probes) {
+    $(`cost-out-${design.probe}`).textContent = Number.isFinite(design.cost) ? fmt2(design.cost) : '—';
+  }
+  const valid = validEvsiRequest(request);
+  $('evsi-submit').disabled = !valid;
+  if (!valid) {
+    mount($('evsi-live'), h('div', {class: 'empty'},
+      'Enter numbers in every field. Losses and costs must be zero or greater, and pass probabilities must be between 0 and 1.'));
+    return;
+  }
+  const estimate = estimateEvsi(request);
+  const probing = estimate.decision_type === 'probe';
+  const reach = Math.max(0.5, ...estimate.probes.flatMap((p) => [p.gross_evsi, p.cost]));
+  const limit = Math.ceil(reach * 10 - 1e-9) / 10;
+  const half = Number((limit / 2).toFixed(2));
+  mount($('evsi-live'),
+    h('div', {id: 'evsi-verdict', class: `verdict ${probing ? 'probe' : 'act'}`},
+      icon(probing ? 'search' : 'arrow'),
+      h('div', null,
+        h('strong', null, probing
+          ? term('gather_evidence', 'Gather evidence first')
+          : term('act_now', 'Act now (probe not worth its cost)')),
+        probing
+          ? `${LABELS[estimate.decision]} has the highest net value (${signed3(estimate.probes.find((p) => p.probe === estimate.decision).net_evsi)}), so one unaided attempt is worth its cost before you choose an action.`
+          : `No probe has a positive net value. The lowest expected loss now is ${LABELS[estimate.current_terminal_action]} (${fmt3(estimate.prior_risk)}).`)),
+    chartFigure({
+      title: term('net_value', 'Net value of each probe'),
+      subtitle: 'Net value = information value − probe cost, in loss units. It updates as you move a slider.',
+      scale: {min: -limit, max: limit, ticks: [-limit, -half, 0, half, limit]},
+      axisTitle: 'Net value (expected drop in decision loss, minus cost)',
+      legend: [
+        h('span', null, h('span', {class: 'swatch bar'}), 'Net value above zero: worth its cost'),
+        h('span', null, h('span', {class: 'swatch bar off'}), 'Zero or below: not worth its cost'),
+        h('span', null, h('span', {class: 'key-tick'}), 'Information value before cost')],
+      rows: estimate.probes.map((probe) => {
+        const worth = probe.net_evsi > 1e-12;
+        const status = worth ? 'Worth its cost' : 'Not worth its cost';
+        return {
+          name: LABELS[probe.probe],
+          label: [h('b', null, term(probe.probe)), h('span', {class: 'muted'}, status)],
+          aria: `${LABELS[probe.probe]}. Net value ${signed3(probe.net_evsi)}: information ${fmt3(probe.gross_evsi)} minus cost ${fmt3(probe.cost)}. ${status}.`,
+          plot: {bars: [{from: 0, to: probe.net_evsi, tone: worth ? 'on' : 'off'}],
+            markers: [{value: probe.gross_evsi, tone: 'gross'}]},
+          values: [h('span', null, h('b', null, signed3(probe.net_evsi))),
+            h('span', null, `info ${fmt3(probe.gross_evsi)} − cost ${fmt3(probe.cost)}`)],
+          tip: [{value: signed3(probe.net_evsi), label: `Net value · ${status.toLowerCase()}`},
+            {value: fmt3(probe.gross_evsi), label: 'Information value before cost'},
+            {value: fmt3(probe.cost), label: 'Probe cost'}],
+        };
+      }),
+    }),
+    h('p', {class: 'footnote'},
+      'Computed in this browser from your prior, costs, and decision assumptions with the server’s formula. Nothing here is a measured learning effect.'));
 }
 
 async function runEvsi() {
-  const shares = belief();
-  if (!shares) return showBanner('Give at least one gap a prior above zero.');
-  const values = (prefix) => Object.fromEntries(STATES.map((s) => [s, Number($(`${prefix}-${s}`).value)]));
-  const request = {
-    belief: Object.fromEntries(STATES.map((s, i) => [s, shares[i]])),
-    losses: Object.fromEntries(Object.keys(EVSI_DEFAULTS.losses).map((a) => [a, values(`loss-${a}`)])),
-    probes: Object.keys(EVSI_DEFAULTS.probes).map((probe) => ({
-      probe, pass_given_state: values(`pass-${probe}`), cost: Number($(`cost-${probe}`).value)})),
-  };
-  if ($('evsi-family').value) request.edge_id = $('evsi-family').value;
-  await guarded(async () => renderEvsiResult(await api('/api/evsi/select', request)));
+  const revision = ++evsiRevision;
+  const request = evsiRequest();
+  if (!validEvsiRequest(request)) return;
+  const isCurrent = () => revision === evsiRevision;
+  await guarded(async () => {
+    const result = await api('/api/evsi/select', request);
+    if (isCurrent()) renderEvsiResult(result);
+  }, isCurrent);
 }
 
 function renderEvsiResult(result) {
@@ -1041,6 +1712,66 @@ function segmented(name, options) {
     h('span', null, humanize(option)))));
 }
 
+/* A Before and After pair, side by side. */
+function beforeAfter(before, after) {
+  const side = (tone, key, entry) => h('div', {class: `ba-side ${tone}`},
+    h('span', {class: 'delta-label'}, icon(tone === 'after' ? 'check' : 'alert'), term(key, entry.label)),
+    h('p', null, entry.text),
+    entry.moves ? h('div', {class: 'chips'}, entry.moves.map((move) => h('span', {class: 'chip'}, move))) : null);
+  return h('div', {class: 'before-after'}, side('before', 'before', before), side('after', 'after', after));
+}
+
+/* A private checklist. It is kept in this tab, and nothing about it is sent or scored. */
+function selfCheck(scope) {
+  const checked = state.checks[scope] || (state.checks[scope] = new Set());
+  const progress = h('span', {class: 'check-progress'});
+  const sync = () => { progress.textContent = `${checked.size} of ${SELF_CHECK.length} checked`; };
+  sync();
+  return h('fieldset', {class: 'self-check'},
+    h('legend', null, term('self_check', 'Self-check rubric'), progress),
+    SELF_CHECK.map(([key, label, help]) => h('label', {class: 'check'},
+      h('input', {type: 'checkbox', checked: checked.has(key), onchange: (event) => {
+        if (event.target.checked) checked.add(key); else checked.delete(key);
+        sync();
+      }}),
+      h('span', null, h('b', null, term(key, label)), `. ${help}`))),
+    h('p', {class: 'footnote'},
+      h('b', null, 'Accent & native-ness are NEVER graded. '),
+      'This is a private self-check on structure and evidence. It stays in this tab and is never scored or uploaded.'));
+}
+
+async function copyText(text) {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (_) { /* Clipboard permission denied, or not a secure context. */ }
+  return false;
+}
+
+/* One click copies the text. Where the clipboard is unavailable, `fallback` says where
+   the text went instead. */
+function copyButton(template, {legalNotice, copied = 'Copied to the clipboard.', fallback}) {
+  const text = legalNotice
+    ? `${template}\n\n[Non-legal-advice notice — verify with your DSO/ISSS]\n${legalNotice}`
+    : template;
+  const status = h('span', {class: 'copy-status', role: 'status'});
+  return h('div', {class: 'button-row'},
+    h('button', {type: 'button', class: 'btn small', onclick: async () => {
+      if (await copyText(text)) {
+        status.textContent = copied;
+      } else if (fallback) {
+        status.textContent = fallback(text);
+      } else {
+        const manual = h('textarea', {readonly: true, rows: 5, value: text, 'aria-label': 'Template to copy'});
+        mount(status, 'Select and copy the text below.', manual);
+        manual.select();
+      }
+    }}, icon('copy'), term('copy_template', 'Copy Template')),
+    status);
+}
+
 function renderCoach() {
   mount($('coach'),
     h('div', {class: 'template-grid'}, state.templates.map((template) => h('button', {
@@ -1054,58 +1785,104 @@ function renderCoach() {
   refreshCoach();
 }
 
+let coachRevision = 0;
+
 async function refreshCoach() {
+  const revision = ++coachRevision;
+  const isCurrent = () => revision === coachRevision;
+  const coach = state.coach;
+  const request = {template: coach.template, directness: coach.directness,
+    formality: coach.formality, overlay_enabled: state.overlay};
+  $('coach-result').replaceChildren();
   await guarded(async () => {
-    const result = await api('/api/comm/coach', {...state.coach, overlay_enabled: state.overlay});
+    const result = await api('/api/comm/coach', request);
+    if (!isCurrent()) return;
+    const example = COACH_EXAMPLES[request.template];
+    const lead = example ? example.lead[request.directness] || '' : '';
+    const notes = h('textarea', {id: 'coach-notes', rows: 4, value: coach.notes,
+      placeholder: 'Draft your answer here. It stays in this browser tab.',
+      oninput: (event) => { coach.notes = event.target.value; }});
+    const template = example
+      ? `${example.blankPrefix || ''}${result.opening} ${lead}${example.blank} ${result.closing}`
+      : `${result.opening} … ${result.closing}`;
     mount($('coach-result'),
       h('div', {class: 'stack-sm'}, h('h4', null, 'Your task'), h('p', null, result.task)),
+      example ? h('div', {class: 'stack-sm'},
+        h('h4', null, 'Before and after · illustrative example'),
+        beforeAfter(
+          {label: example.beforeLabel, text: `“${example.before}”`},
+          {label: example.afterLabel, moves: example.moves,
+            text: `“${example.prefix || ''}${result.opening} ${lead}${example.body} ${result.closing}”`})) : null,
       h('div', {class: 'split'},
         h('div', {class: 'stack-sm'}, h('h4', null, 'A way to open'), h('p', {class: 'quote'}, `“${result.opening} …”`)),
         h('div', {class: 'stack-sm'}, h('h4', null, 'A way to close'), h('p', {class: 'quote'}, `“${result.closing}”`))),
       h('div', {class: 'stack-sm'}, h('h4', null, 'Expect this follow-up'), h('p', null, result.follow_up)),
       h('div', {class: 'stack-sm'},
-        h('label', {for: 'coach-notes'}, 'Rehearsal notes'),
-        h('textarea', {id: 'coach-notes', rows: 4, placeholder: 'Draft your answer here. It stays in this browser tab.'})),
+        h('h4', null, 'Fill-in template'),
+        h('p', {id: 'coach-template', class: 'quote'}, template),
+        copyButton(template, {legalNotice: result.legal_notice, fallback: (text) => {
+          coach.notes = coach.notes ? `${coach.notes}\n${text}` : text;
+          notes.value = coach.notes;
+          return 'The clipboard is unavailable here, so the template was added to your rehearsal notes.';
+        }})),
+      h('div', {class: 'stack-sm'},
+        h('label', {for: 'coach-notes'}, term('rehearsal_notes', 'Rehearsal notes')), notes),
+      selfCheck(`coach:${request.template}`),
       h('p', {class: 'footnote'}, result.assessment_scope),
       result.legal_notice ? h('div', {class: 'notice legal'},
         h('strong', null, 'International overlay is on'), result.legal_notice) : null);
-  });
+  }, isCurrent);
 }
 
 function renderOverlay(data) {
-  const drill = (entry) => h('div', {class: 'mini-card'},
-    h('strong', null, DRILL_TITLES[entry.id] || humanize(entry.id)),
-    h('p', {class: 'muted'}, entry.scenario),
-    entry.calibrated_template ? h('div', {class: 'stack-sm'},
-      h('h4', null, 'A sentence to adapt'), h('p', {class: 'quote'}, entry.calibrated_template)) : null,
-    entry.before_example ? h('div', {class: 'before-after'},
-      h('div', null, h('h4', null, 'Before'), entry.before_example),
-      h('div', null, h('h4', null, 'After'), entry.after_example)) : null,
-    entry.verification_reminder ? h('p', null, entry.verification_reminder) : null,
-    entry.legal_notice ? h('div', {class: 'notice legal', role: 'note'},
-      h('strong', null, 'Notice · not part of what you say'), entry.legal_notice) : null,
-    entry.official_resource ? h('a', {href: entry.official_resource, target: '_blank', rel: 'noopener noreferrer'},
-      `Official guidance (${new URL(entry.official_resource).hostname})`) : null);
+  const drill = (entry) => {
+    const meta = DRILLS[entry.id] || {};
+    const before = entry.before_example || entry.common_pitfall || meta.pitfall;
+    const after = entry.after_example || entry.calibrated_template;
+    return h('div', {class: 'mini-card'},
+      h('strong', null, term(entry.id, meta.title || humanize(entry.id))),
+      h('p', {class: 'muted'}, entry.scenario),
+      before && after ? beforeAfter(
+        {label: meta.before || 'Before · common pitfall', text: before},
+        {label: meta.after || 'After', text: after}) : after ? h('p', {class: 'quote'}, after) : null,
+      entry.verification_reminder ? h('p', null, entry.verification_reminder) : null,
+      // Keep the notice separate from the spoken line in both the card and its copy.
+      entry.legal_notice ? h('div', {class: 'notice legal', role: 'note'},
+        h('strong', null, term('legal_notice', 'Not legal advice · confirm with your DSO/ISSS · not part of what you say')),
+        entry.legal_notice) : null,
+      entry.official_resource ? h('a', {href: entry.official_resource, target: '_blank', rel: 'noopener noreferrer'},
+        `Official guidance (${new URL(entry.official_resource).hostname})`) : null,
+      after ? copyButton(after, {
+        legalNotice: entry.legal_notice,
+        copied: entry.legal_notice
+          ? 'Copied. Confirm your own authorization and dates with your DSO/ISSS before you use it.'
+          : 'Copied to the clipboard.'}) : null,
+      selfCheck(`overlay:${entry.id}`));
+  };
   mount($('overlay-body'),
     h('div', {class: 'notice legal', role: 'note'},
       h('strong', null, 'Not legal or immigration advice'), data.legal_notice),
     h('p', {class: 'muted'}, data.scope),
     h('section', {class: 'drawer-section'},
-      h('h3', null, 'Recruiting calendar radar'),
+      h('h3', null, term('recruiting_calendar', 'Recruiting calendar radar')),
       data.recruiting_calendar_radar.map((entry) => h('div', {class: 'mini-card'},
         h('strong', null, entry.window),
         h('p', null, entry.target),
         h('p', {class: 'muted'}, entry.why_it_catches_transfers_off_guard),
         entry.action_checklist ? h('ul', {class: 'gap-list'},
-          entry.action_checklist.map((step) => h('li', null, step))) : null))),
+          entry.action_checklist.map((step) => h('li', null, step))) : null,
+        entry.source_uri && entry.source_uri.startsWith('https://')
+          ? h('a', {href: entry.source_uri, target: '_blank', rel: 'noopener noreferrer'},
+            `Source (${new URL(entry.source_uri).hostname})`) : null))),
     h('section', {class: 'drawer-section'},
-      h('h3', null, 'Communication templates'),
+      h('h3', null, term('communication_templates', 'Communication templates')),
       data.communication_drills.map(drill)));
 }
 
 async function openOverlay() {
   await guarded(async () => {
     if (!state.overlayData) state.overlayData = await api('/api/overlays/intl');
+    if (!state.overlay) return;
     renderOverlay(state.overlayData);
     openDrawer('drawer-overlay');
   });
@@ -1201,8 +1978,10 @@ async function submitHandoff() {
         h('div', {class: 'chips'}, accepted.concepts.map((c) => h('span', {class: 'chip'}, c.concept_id))),
         h('div', {class: 'button-row'}, h('button', {type: 'button', class: 'btn primary', onclick: () => {
           state.visible = new Set(edgeIds);
+          state.quick = null;
           $('search-status').textContent = `Showing ${edgeIds.length} path${edgeIds.length === 1 ? '' : 's'} from the imported handoff.`;
           closeDrawers();
+          renderFilters();
           renderGraph();
           go('explore');
         }}, 'Show these in the graph'))) : null,
@@ -1239,13 +2018,21 @@ async function init() {
   }
   $('col-concept').dataset.heading = 'Course concept';
   $('col-skill').dataset.heading = 'Industry skill';
-  $('col-role').dataset.heading = 'Role relevance';
+  $('col-role').dataset.heading = 'Target role · relevance';
+
+  applyTheme(storedTheme());
+  if (typeof window.matchMedia === 'function') {
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    // With no saved choice the label follows the operating-system setting as it changes.
+    if (system.addEventListener) system.addEventListener('change', () => applyTheme(storedTheme()));
+  }
 
   window.addEventListener('hashchange', showView);
   window.addEventListener('storage', onStorageChange);
   document.addEventListener('keydown', trapFocus);
   $('course-search').addEventListener('submit', searchCourses);
   $('course-reset').addEventListener('click', resetSearch);
+  $('toggle-theme').addEventListener('click', toggleTheme);
   $('toggle-bilingual').addEventListener('change', (event) => setBilingual(event.target.checked));
   $('toggle-overlay').addEventListener('change', (event) => setOverlay(event.target.checked, true));
   $('open-overlay').addEventListener('click', openOverlay);
@@ -1255,6 +2042,11 @@ async function init() {
   $('handoff-example-valid').addEventListener('click', () => loadHandoffExample(HANDOFF_EXAMPLE));
   $('handoff-example-private').addEventListener('click', () => loadHandoffExample(HANDOFF_PRIVATE_EXAMPLE));
   $('handoff-submit').addEventListener('click', submitHandoff);
+  // The preview draws constants, so it also works with no server behind the page.
+  $('gap-preview-run').addEventListener('click', () => setGapPreview(!state.preview));
+  $('gap-preview-box').addEventListener('toggle', () => {
+    if ($('gap-preview-box').open !== state.preview) setGapPreview($('gap-preview-box').open);
+  });
   new ResizeObserver(drawLinks).observe($('graph'));
 
   renderAllowlist(Object.keys(HANDOFF_EXAMPLE));
@@ -1275,7 +2067,8 @@ async function init() {
     state.roleNote = graph.role_relevance_note;
     state.caseCount = pairs.case_count;
     state.templates = templates.templates;
-    $('graph-note').textContent = `${graph.sources.map((s) => s.taxonomy_reference).join(' · ')}. ${graph.role_relevance_note}`;
+    $('graph-note').textContent = `${graph.sources.map((src) => src.taxonomy_reference).join(' · ')}. ${graph.role_relevance_note}`;
+    renderFilters();
     renderGraph();
     resetDrill();
     renderEvsiForm();

@@ -13,10 +13,13 @@
 1. **Barnett & Ceci (2002) Far-Transfer Graph (`graph_engine.py`, `community/transfer_graph/appm_ds_skills.json`)**
    - Maps `CourseConcept` → `IndustrySkill` → `TargetRole` with explicit 5-tuple **`assumption_delta[]`** (`textbook_assumption`, `production_violation`, `detection_method`, `consequence`, `justified_response`), explicit `external_prerequisites[]` outside standard syllabi, and independent 4-dimension rubrics (`concept_selection`, `assumption_diagnosis`, `method_adaptation`, `verification`).
    - Distinguishes **role relevance** from **employment readiness**—never emits fabricated `"job_readiness_percent"` or `"employment_probability"` scores.
-   - Pre-seeded with 3 flagship APPM/DS skill families:
+   - The graph covers six flagship APPM/DS skill families.
      1. *Hypothesis Testing & Power* → *Online Experimentation Diagnosis* (peeking, SRM, clustered interference);
      2. *SVD, Conditioning & Projection* → *Stable Estimation & Leakage-Safe Preprocessing* (collinearity, fit-before-split PCA/scaler leakage);
      3. *Multivariable Gradients & Taylor Error* → *Optimization Stability & Heavy-Tail Diagnostics* (feature scale mismatch, local linearization breakdown).
+     4. *Bayes’ Rule* → *Cost-Sensitive Fraud Decisions* (live alert precision, asymmetric costs).
+     5. *Maximum Likelihood Estimation* → *Survival Modeling* (ongoing subscriptions, renewal-day hazards).
+     6. *Bias–Variance Tradeoff* → *Time-Series Validation* (model capacity, overlapping forecast windows, changing demand).
 2. **Context-Specific Near/Far PFA & Honest Transfer Gap Measurement (`transfer_models.py`)**
    - Maintains separate Near ($h = N$, classroom) and Far ($h = F$, uncued industry/interview) competency states using strictly prior responses (zero lookahead):
      $$\operatorname{logit} p_{ij} = \beta_{c,h} + \gamma_{c,h} S_{ic,h} + \rho_{c,h} F_{ic,h} - b_j, \qquad h \in \{N, F\}$$
@@ -33,20 +36,20 @@
 ## Reproducible Offline Evaluation Results
 
 ### Synthetic Near/Far Transfer Benchmark (`python -m eval.run_transfer_benchmark`)
-Trained on 80 synthetic learners; scored 240 held-out next-response predictions across 40 held-out learners strictly before observing feedback:
+The models trained on 80 synthetic learners. They predicted 480 responses across 6 pairs for 40 held-out learners before observing feedback.
 
 | Model | Log-Loss | Brier Score | ECE (10 bins) |
 | :--- | ---: | ---: | ---: |
-| Pooled Single-Context PFA | 0.6808 | 0.2436 | **0.0846** |
-| **Context-Specific Near/Far PFA** | **0.5973** | **0.2044** | 0.0904 |
+| Pooled Single-Context PFA | 0.6451 | 0.2268 | **0.0219** |
+| **Context-Specific Near/Far PFA** | **0.5531** | **0.1844** | 0.0354 |
 
 First-exposure observed battery scores (provenance: `observed_battery_gap`, 95% learner-bootstrap intervals):
 
 | Administration Order | Near Score | Far Score | Observed Gap (Near − Far) |
 | :--- | :---: | :---: | :---: |
-| All learners | 0.700 [0.633, 0.767] | 0.325 [0.233, 0.417] | 0.375 [0.258, 0.483] |
-| `far_first` (uncued) | 0.717 [0.633, 0.800] | 0.283 [0.150, 0.433] | 0.433 [0.250, 0.583] |
-| `near_first` (cued) | 0.683 [0.583, 0.783] | 0.367 [0.250, 0.483] | 0.317 [0.167, 0.467] |
+| All learners | 0.704 [0.633, 0.775] | 0.325 [0.258, 0.392] | 0.379 [0.292, 0.463] |
+| `far_first` (uncued) | 0.708 [0.608, 0.808] | 0.292 [0.192, 0.400] | 0.417 [0.308, 0.517] |
+| `near_first` (cued) | 0.700 [0.592, 0.792] | 0.358 [0.258, 0.459] | 0.342 [0.192, 0.467] |
 
 See [eval/reports/transfer_benchmark.md](./eval/reports/transfer_benchmark.md). The randomized trial harness (`python -m eval.run_randomized_eval_design` + `eval/sample_transfer_pilot_schema.csv`) ships with **zero fabricated pilot participants** (power analysis for standardized effect $d = 0.5$, 80% power, 15% attrition recommends 76 randomized learners per arm).
 

@@ -84,7 +84,8 @@ def prepare(data, graph):
 
 
 def benchmark():
-    train, test, individual = prepare(read_json(LOG_PATH), GraphEngine())
+    graph = GraphEngine()
+    train, test, individual = prepare(read_json(LOG_PATH), graph)
     scores = {}
     for name, pooled in (("pooled", True), ("context_specific", False)):
         model = PFA.fit(train, pooled=pooled)
@@ -105,6 +106,7 @@ def benchmark():
     contrast = {k: by_order["near_first"][k] - by_order["far_first"][k] for k in MEASURES}
     contrast["ci95"] = dict(zip(MEASURES, np.quantile(difference, [0.025, 0.975], axis=0).T.tolist()))
     return {"data": "synthetic_validation_trajectories", "seed": SEED,
+            "diagnostic_pairs": {key: pair["skill_family"] for key, pair in graph.pairs.items()},
             "design": "Fixed synthetic context differences and a planted near-first cueing effect. "
                       "Train on days 0-2. Warm up new learners on days 10-11 and score day 12 "
                       "one response ahead on repeated item families. Estimate battery scores and order effects "
@@ -119,7 +121,7 @@ def benchmark():
 def markdown(result):
     rows = ["# Synthetic transfer benchmark", "", result["design"], "",
             f"{result['train_learners']} training learners, {result['held_out_learners']} held-out learners, "
-            f"{result['scored_responses']} scored responses.", "",
+            f"{result['scored_responses']} scored responses across {len(result['diagnostic_pairs'])} pairs.", "",
             "| Model | Log-loss | Brier | ECE (10 bins) |", "|---|---:|---:|---:|"]
     for model, m in result["models"].items():
         rows.append(f"| {model} | {m['log_loss']:.4f} | {m['brier']:.4f} | {m['ece_10_equal_width']:.4f} |")
@@ -141,9 +143,9 @@ def main():
     result = benchmark()
     directory = HERE / "reports"
     directory.mkdir(exist_ok=True)
-    (directory / "transfer_benchmark.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    (directory / "transfer_benchmark.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
     report = markdown(result)
-    (directory / "transfer_benchmark.md").write_text(report, encoding="utf-8")
+    (directory / "transfer_benchmark.md").write_text(report, encoding="utf-8", newline="\n")
     print(report)
 
 

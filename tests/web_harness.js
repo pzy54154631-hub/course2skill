@@ -5,11 +5,16 @@
    own DOM, script context, and scripted server. Tabs built on the same `shared`
    object see one localStorage, as tabs of one browser do. */
 
+const assert = require('node:assert/strict');
 const fs = require('fs');
 const vm = require('vm');
 
 const SOURCE = fs.readFileSync(process.argv[2], 'utf8');
 const PROTOCOL = process.argv[3] || 'http:';
+// Optional: the graph and the overlay as the real API serves them, for the scenario that
+// checks the six-family explorer, the live EVSI chart, and the overlay drills.
+const LIVE = process.argv[4] ? JSON.parse(fs.readFileSync(process.argv[4], 'utf8')) : null;
+const THEME_KEY = 'course2skill.theme';
 const EXPOSURE_KEY = 'course2skill.exposure.v2';
 const EXPOSURE_TAB_PREFIX = 'course2skill.exposure.v3.tab.';
 
@@ -29,10 +34,21 @@ function buttons(root, label) {
   return found;
 }
 
+function elements(root, test) {
+  const found = [];
+  const walk = (node) => {
+    if (node.nodeType !== 1) return;
+    if (test(node)) found.push(node);
+    node.children.forEach(walk);
+  };
+  walk(root);
+  return found;
+}
+
 /* ---------------------------------------------------------------- shared browser state */
 
 function createShared() {
-  return {storage: new Map(), tabs: [], pending: [], writes: []};
+  return {storage: new Map(), tabs: [], pending: [], writes: [], systemDark: false};
 }
 
 /* A write queues a storage event for every other tab, as a browser does. Nothing is
@@ -88,7 +104,9 @@ function scriptedServer() {
     return {data: {stage: 'rate', ...base, rating_scale: 'scale', cases: PAIRS.map((pair, index) => ({
       ...pair, case_id: handle(server.batteries, index), concept_id: `${pair.skill_family}_concept`,
       items: {F: 'f', N: 'n'},
-      far_exposure: {classification: 'no_exposure_recorded', sources: []},
+      far_exposure: index === 1
+        ? {classification: 'prior_exposure_recorded', sources: ['assumption_delta_card']}
+        : {classification: 'no_exposure_recorded', sources: []},
       assessor_guide: {concept_selection: 'g', assumption_diagnosis: 'g', method_adaptation: 'g',
         verification: 'g'},
       observation_checklist: null}))}};
@@ -98,15 +116,28 @@ function scriptedServer() {
       sources: [{taxonomy_reference: 'ref'}]}}),
     '/api/diagnostic-pairs': () => ({data: {case_count: 2, items_per_case: 2, total_items: 4}}),
     '/api/comm/templates': () => ({data: {templates: [{template: 'stakeholder', title: 't', task: 'k'}]}}),
-    '/api/comm/coach': () => ({data: {task: 't', opening: 'o', closing: 'c', follow_up: 'f',
-      assessment_scope: 's', legal_notice: null}}),
+    '/api/comm/coach': (body) => ({data: {task: 't', opening: 'o', closing: 'c', follow_up: 'f',
+      assessment_scope: 's', legal_notice: body.overlay_enabled ? OVERLAY.legal_notice : null}}),
     '/api/battery/start': () => { server.batteries += 1; server.position = 0; return step(); },
     '/api/battery/commit': () => { server.position += 1; return step(); },
     '/api/transfer/gap': () => gapReply('uncued', []),
     '/api/handoff/import': () => server.handoffReply,
+    '/api/overlays/intl': () => ({data: OVERLAY}),
   };
   return server;
 }
+
+// A small overlay in the served shape, used when no live payload is supplied.
+const OVERLAY = {
+  legal_notice: 'Not legal advice. Confirm with your DSO/ISSS.', scope: 'Support only.',
+  recruiting_calendar_radar: [{window: 'August', target: 't', why_it_catches_transfers_off_guard: 'w'}],
+  communication_drills: [
+    {id: 'cpt_stem_opt_recruiter_qa', scenario: 's', calibrated_template: 'If my DSO authorizes it, I can work.',
+      legal_notice: 'Educational practice only, not legal advice. Confirm with your DSO/ISSS.',
+      official_resource: 'https://www.uscis.gov/x', verification_reminder: 'v'},
+    {id: 'modest_to_star_ownership', scenario: 's', before_example: 'We did it.', after_example: 'I did it.'},
+  ],
+};
 
 /* ---------------------------------------------------------------- one browser tab */
 
@@ -146,6 +177,7 @@ function createTab(shared, protocol = 'http:') {
       this.attrs[key] = String(value);
       if (key === 'id') byId.set(String(value), this);
     }
+    getAttribute(key) { return Object.prototype.hasOwnProperty.call(this.attrs, key) ? this.attrs[key] : null; }
     removeAttribute(key) { delete this.attrs[key]; }
     addEventListener(type, handler) { (this.listeners[type] = this.listeners[type] || []).push(handler); }
     click() { for (const handler of this.listeners.click || []) handler({target: this, preventDefault() {}}); }
@@ -154,12 +186,16 @@ function createTab(shared, protocol = 'http:') {
     querySelector() { return new El('button'); }
     querySelectorAll() { return []; }
     getBoundingClientRect() { return {width: 0, height: 0, left: 0, right: 0, top: 0, bottom: 0}; }
+    get valueAsNumber() { return String(this.value).trim() ? Number(this.value) : NaN; }
+    select() {}
     focus() {}
     scrollIntoView() {}
   }
 
   const tab = {
     server,
+    clipboard: [],
+    clipboardBlocked: false,
     calls: server.calls,
     dispatch: (type, event) => { for (const handler of windowListeners[type] || []) handler(event); },
     listeners: (type) => (windowListeners[type] || []).length,
@@ -167,7 +203,12 @@ function createTab(shared, protocol = 'http:') {
   const getItem = (key) => (shared.storage.has(key) ? shared.storage.get(key) : null);
   const context = vm.createContext({
     console, URL, setTimeout,
+    navigator: {clipboard: {writeText: async (text) => {
+      if (tab.clipboardBlocked) throw new Error('NotAllowedError');
+      tab.clipboard.push(String(text));
+    }}},
     document: {
+      documentElement: new El('html'),
       body: new El('body'),
       activeElement: null,
       createElement: (tag) => new El(tag),
@@ -184,6 +225,7 @@ function createTab(shared, protocol = 'http:') {
     window: {
       addEventListener: (type, handler) => { (windowListeners[type] = windowListeners[type] || []).push(handler); },
       scrollTo: () => {}, innerWidth: 1200, innerHeight: 800,
+      matchMedia: (query) => ({matches: query.includes('dark') && shared.systemDark, addEventListener() {}}),
     },
     location: {hash: '', protocol},
     localStorage: {
@@ -210,7 +252,7 @@ function createTab(shared, protocol = 'http:') {
       const route = path.split('?')[0];
       server.calls.push({route, body});
       if (server.offline) throw new TypeError('Failed to fetch');
-      const reply = server.routes[route](body);
+      const reply = await server.routes[route](body);
       const status = reply.status || 200;
       return {ok: status < 400, status, json: async () => reply.data};
     },
@@ -256,12 +298,16 @@ async function singleTab(out) {
 
   // Battery 1: nothing viewed yet, then a card is opened in the middle of the battery.
   await run('startBattery()');
+  const itemHeader = elements(el('drill'), (node) => node.tagName === 'h4')[0];
+  assert.equal(itemHeader.textContent, 'Applied case远迁移');
   await run("commitItem('first answer')");
   run("selectFamily('fam_b')");
   await run("commitItem('second answer')");
   await run("commitItem('third answer')");
   out.stored_mid_battery = stored(shared);
   await run("commitItem('fourth answer')");
+  assert.match(el('drill').textContent, /Applied case · cued practice/);
+  assert.match(el('drill').textContent, /Applied case · no prior exposure recorded/);
   out.first_battery = commits().map((body) => body.exposure_history);
   out.first_battery_handles = [handle(1, 0), handle(1, 1)];
   out.commit_fields = Object.keys(commits()[0]).sort();
@@ -463,12 +509,288 @@ async function overlappingAndOverflow(out) {
   };
 }
 
+/* The explicit Light or Dark choice: saved, stamped on <html>, shared across tabs, and
+   kept apart from the exposure record. */
+async function themeToggle(out) {
+  const shared = createShared();
+  const tab = createTab(shared);
+  tab.load();
+  await tick();
+  const root = (t) => t.context.document.documentElement.getAttribute('data-theme');
+  const label = (t) => t.el('toggle-theme').textContent;
+  const result = {at_start: {attr: root(tab), label: label(tab), saved: shared.storage.get(THEME_KEY) ?? null}};
+  tab.el('toggle-theme').click();
+  result.after_first_click = {attr: root(tab), label: label(tab), saved: shared.storage.get(THEME_KEY)};
+  // A second tab opens with the saved choice. A later change reaches it by storage event.
+  const second = createTab(shared);
+  second.load();
+  await tick();
+  result.second_tab_at_start = root(second);
+  tab.el('toggle-theme').click();
+  result.after_second_click = {attr: root(tab), label: label(tab), saved: shared.storage.get(THEME_KEY)};
+  result.second_tab_before_event = root(second);
+  deliverStorageEvents(shared);
+  result.second_tab_after_event = {attr: root(second), label: label(second)};
+  result.exposure_keys = [...shared.storage.keys()].filter((k) => k !== THEME_KEY);
+  result.exposure_history = plain(tab.run('exposureHistory()'));
+  result.bilingual_after_theme = tab.el('toggle-bilingual').checked;
+
+  // No saved choice on a dark operating system: nothing is stamped, and the label follows it.
+  const dark = createShared();
+  dark.systemDark = true;
+  const system = createTab(dark);
+  system.load();
+  await tick();
+  result.system_dark = {attr: root(system), label: label(system), saved: dark.storage.get(THEME_KEY) ?? null};
+  // An explicit Light choice then overrides the dark operating-system setting.
+  system.el('toggle-theme').click();
+  result.light_over_system_dark = {attr: root(system), label: label(system)};
+  out.theme = result;
+}
+
+/* The six-family explorer, the dumbbell preview, the live EVSI chart, and the coach, on
+   the graph and overlay the real API serves when they are supplied. */
+async function flagship(out) {
+  const shared = createShared();
+  const tab = createTab(shared);
+  const {run, el, server, calls} = tab;
+  if (LIVE) {
+    server.routes['/api/graph'] = () => ({data: LIVE.graph});
+    server.routes['/api/overlays/intl'] = () => ({data: LIVE.overlay});
+  }
+  tab.load();
+  await tick();
+  const result = {};
+  const shown = () => plain(run('shownFamilies().map((family) => family.edge_id)'));
+  const texts = (id) => elements(el(id), (node) => node.tagName === 'button').map((b) => b.textContent);
+  const quiet = () => ({calls: calls.length, writes: shared.writes.length,
+    history: plain(run('exposureHistory()')), gap: run('state.gap'), stage: run('state.drill.stage')});
+
+  // 1. Explorer. Filtering and hovering are not exposure: nothing is requested or stored.
+  const before = quiet();
+  result.all_families = shown();
+  result.role_pills = texts('role-filters');
+  result.quick_pills = texts('quick-filters');
+  result.by_role = {};
+  for (const role of plain(run('[...new Set(state.families.flatMap((f) => f.role_relevance.map((r) => r.role_family)))]'))) {
+    run(`setRole(${JSON.stringify(role)})`);
+    result.by_role[role] = shown();
+  }
+  run('setRole(null)');
+  result.by_quick = {};
+  for (const label of plain(run('QUICK_FILTERS'))) {
+    run(`quickFilter(${JSON.stringify(label)})`);
+    result.by_quick[label] = shown();
+    result.quick_status = el('search-status').textContent;
+  }
+  run('resetSearch()');
+  result.after_reset = shown();
+  const first = result.all_families[0];
+  run('setHover(state.nodes[0].families)');
+  result.hover_classes = plain(run('state.nodes.filter((n) => n.kind !== "role").map((n) => n.el.className)'));
+  run('setHover(null)');
+  result.node_text = plain(run('state.nodes.map((n) => [n.kind, n.el.textContent])'));
+  result.filter_status = el('filter-status').textContent;
+  result.missing_zh = plain(run(`state.families.flatMap((f) => [f.course_concept.id, f.industry_skill.id,
+    ...f.role_relevance.map((r) => r.role_family)]).filter((key) => !ZH[key])`));
+  result.explorer_was_quiet = JSON.stringify(quiet()) === JSON.stringify(before);
+
+  // 2. Methodology preview: constants only, before any battery.
+  const idle = quiet();
+  result.preview_before = el('gap-preview').textContent;
+  el('gap-preview-run').click();
+  result.preview_text = el('gap-preview').textContent;
+  result.preview_button = el('gap-preview-run').textContent;
+  result.preview_box_open = el('gap-preview-box').open === true;
+  result.gap_panel_during_preview = el('gap').textContent;
+  result.preview_was_quiet = JSON.stringify(quiet()) === JSON.stringify(idle);
+  el('gap-preview-run').click();
+  result.preview_after_hide = el('gap-preview').textContent;
+  result.synthetic_preview = plain(run('SYNTHETIC_PREVIEW'));
+
+  // 3. Live EVSI chart. Each case keeps the request the server would get and the local estimate.
+  const evsi = [];
+  const snapshot = (name) => evsi.push({name, verdict: el('evsi-verdict').textContent,
+    chart: el('evsi-live').textContent,
+    ...plain(run('({request: evsiRequest(), estimate: estimateEvsi(evsiRequest())})'))});
+  snapshot('defaults');
+  run('setBelief(0, 0.6)');
+  result.belief_after_slider = {shares: plain(run('state.belief')),
+    outputs: plain(run('STATES.map((st) => document.getElementById(`belief-out-${st}`).textContent)'))};
+  snapshot('concept_prior_0.6');
+  run('setBelief(2, 1)');
+  result.belief_after_extreme = plain(run('state.belief'));
+  run('setBelief(2, 0.2)');
+  result.belief_after_recovery = plain(run('state.belief'));
+  snapshot('recovered_from_extreme');
+  for (const probe of ['classroom_concept_probe', 'assumption_delta_probe']) el(`cost-${probe}`).value = '0.5';
+  run('evsiChanged()');
+  snapshot('costly_probes');
+  for (const probe of ['classroom_concept_probe', 'assumption_delta_probe']) el(`cost-${probe}`).value = '0';
+  el('pass-assumption_delta_probe-transfer_gap').value = '0';
+  run('evsiChanged()');
+  snapshot('free_probes');
+  el('evsi-family').value = first;
+  el('cost-classroom_concept_probe').value = '0.3';
+  el('cost-assumption_delta_probe').value = '0.3';
+  run('setBelief(2, 0.9)');
+  snapshot('external_gap_with_family');
+  el('loss-targeted_concept_review-concept_gap').value = 'abc';
+  run('evsiChanged()');
+  result.evsi_invalid_input = el('evsi-live').textContent;
+  result.evsi = evsi;
+  result.evsi_calls = calls.filter((c) => c.route === '/api/evsi/select').length;
+
+  // 4. Detail cards. Opening them is exposure, exactly as before.
+  run(`selectFamily(${JSON.stringify(first)})`);
+  result.detail_text = el('family-detail').textContent;
+  result.cards_recorded = plain(run('exposureHistory()')).assumption_delta_cards;
+  buttons(el('family-detail'), 'Practice this family (cued)')[0].click();
+  result.test_yourself = {scope: run('state.scope.familyId'), hash: tab.context.location.hash,
+    notice_visible: !el('exposure-notice').hidden};
+
+  // 5. Coach: notes stay in the tab, and the template is copied on one click.
+  await run('refreshCoach()');
+  result.coach_text = el('coach-result').textContent;
+  el('coach-notes').value = 'private rehearsal draft';
+  el('coach-notes').listeners.input[0]({target: el('coach-notes')});
+  await run('refreshCoach()');
+  result.coach_notes_kept = el('coach-notes').value;
+  const coachCalls = calls.filter((c) => c.route === '/api/comm/coach');
+  result.coach_request_fields = Object.keys(coachCalls[coachCalls.length - 1].body).sort();
+  result.notes_sent = JSON.stringify(calls).includes('private rehearsal draft');
+  const copy = () => buttons(el('coach-result'), 'Copy Template')[0];
+  copy().click();
+  await tick();
+  result.coach_copied = tab.clipboard[tab.clipboard.length - 1];
+  result.coach_template = el('coach-template').textContent;
+  tab.clipboardBlocked = true;
+  copy().click();
+  await tick();
+  tab.clipboardBlocked = false;
+  result.coach_copy_fallback = {notes: run('state.coach.notes'), status: el('coach-result').textContent};
+  const boxes = elements(el('coach-result'), (node) => node.tagName === 'input' && node.attrs.type === 'checkbox');
+  result.self_check_items = boxes.length;
+  const marker = quiet();
+  boxes[0].checked = true;
+  boxes[0].listeners.change[0]({target: boxes[0]});
+  result.self_check_progress = elements(el('coach-result'),
+    (node) => node.className === 'check-progress')[0].textContent;
+  result.self_check_was_quiet = JSON.stringify(quiet()) === JSON.stringify(marker);
+
+  // 6. The notice travels with the template through both copy paths.
+  await run('setOverlay(true, true)');
+  await tick();
+  result.overlay_text = el('overlay-body').textContent;
+  result.overlay_notices = elements(el('overlay-body'),
+    (node) => node.className === 'notice legal').map((node) => node.textContent);
+  result.overlay_cards = elements(el('overlay-body'), (node) => node.className === 'mini-card')
+    .filter((card) => buttons(card, 'Copy Template').length)
+    .map((card) => ({text: card.textContent,
+      sides: elements(card, (node) => node.className.startsWith('ba-side')).map((node) => node.className),
+      notice: elements(card, (node) => node.className === 'notice legal').map((node) => node.textContent)}));
+  buttons(el('overlay-body'), 'Copy Template')[0].click();
+  await tick();
+  result.overlay_copied = tab.clipboard[tab.clipboard.length - 1];
+  result.overlay_copy_status = elements(el('overlay-body'),
+    (node) => node.className === 'copy-status')[0].textContent;
+  tab.clipboardBlocked = true;
+  buttons(el('overlay-body'), 'Copy Template')[0].click();
+  await tick();
+  result.overlay_manual = elements(el('overlay-body'), (node) => node.tagName === 'textarea')[0].value;
+
+  const coachWithNotice = el('coach-template').textContent + '\n\n[Non-legal-advice notice — verify with your DSO/ISSS]\n' + OVERLAY.legal_notice;
+  copy().click();
+  await tick();
+  assert.ok(el('coach-notes').value.endsWith(coachWithNotice));
+  tab.clipboardBlocked = false;
+  copy().click();
+  await tick();
+  assert.equal(tab.clipboard.at(-1), coachWithNotice);
+  out.flagship = result;
+}
+
+async function checkRequestRevisions() {
+  const tab = createTab(createShared());
+  const {run, el, server} = tab;
+  tab.load();
+  await tick();
+  const deferRoute = (path) => {
+    const pending = [];
+    server.routes[path] = (body) => new Promise((resolve) => pending.push({body, resolve}));
+    return pending;
+  };
+  const change = (id, value) => {
+    const input = el(id);
+    input.value = value;
+    input.listeners.input[0]({target: input});
+  };
+  const evsi = deferRoute('/api/evsi/select');
+  for (const field of ['loss-targeted_concept_review-concept_gap', 'pass-assumption_delta_probe-transfer_gap',
+    'loss-external_prerequisite_resource-concept_gap', 'cost-classroom_concept_probe']) {
+    for (const invalid of ['', ' ', 'Infinity']) {
+      change(field, invalid);
+      assert.equal(el('evsi-submit').disabled, true);
+      assert.match(el('evsi-live').textContent, /Enter numbers in every field/);
+      assert.doesNotMatch(el('evsi-live').textContent, /Net value of each probe/);
+      await run('runEvsi()');
+      assert.equal(evsi.length, 0);
+    }
+    change(field, '0');
+    assert.equal(el('evsi-submit').disabled, false);
+  }
+
+  const evsiReply = (rationale) => ({data: {decision_type: 'terminal_action', decision: 'targeted_concept_review',
+    trace: {rationale}, information_probes: [], terminal_actions: [], resources: []}});
+  const first = run('runEvsi()');
+  change('belief-concept_gap', '70');
+  evsi[0].resolve(evsiReply('obsolete prior'));
+  await first;
+  assert.equal(el('evsi-result').textContent, '');
+
+  const second = run('runEvsi()');
+  change('cost-classroom_concept_probe', '0.2');
+  evsi[1].resolve(evsiReply('obsolete cost'));
+  await second;
+  assert.equal(el('evsi-result').textContent, '');
+
+  const slow = run('runEvsi()');
+  const fast = run('runEvsi()');
+  evsi[3].resolve(evsiReply('latest answer'));
+  await fast;
+  evsi[2].resolve(evsiReply('late answer'));
+  await slow;
+  assert.match(el('evsi-result').textContent, /latest answer/);
+  assert.doesNotMatch(el('evsi-result').textContent, /late answer/);
+
+  const coach = deferRoute('/api/comm/coach');
+  const oldTemplate = run('refreshCoach()');
+  buttons(el('coach'), 't')[0].click(); // Select the scripted stakeholder template.
+  run("setOverlay(true, false)");
+  const reply = (opening) => ({data: {task: 'task', opening, closing: 'closing', assessment_scope: 'scope'}});
+  assert.deepEqual(coach.map(({body}) => [body.template, body.overlay_enabled]), [
+    ['technical_interview', false], ['stakeholder', false], ['stakeholder', true],
+  ]);
+  coach[2].resolve(reply('current opening'));
+  await tick();
+  coach[1].resolve(reply('obsolete overlay opening'));
+  coach[0].resolve(reply('obsolete interview opening'));
+  await oldTemplate;
+  await tick();
+  assert.match(el('coach-result').textContent, /current opening/);
+  assert.match(el('coach-result').textContent, /Refunds are counted twice/);
+  assert.doesNotMatch(el('coach-result').textContent, /obsolete/);
+}
+
 async function main() {
   const out = {};
   if (await singleTab(out)) {
     await twoTabsWithoutEvents(out);
     await twoTabsWithEvents(out);
     await overlappingAndOverflow(out);
+    await themeToggle(out);
+    await flagship(out);
+    await checkRequestRevisions();
   }
   return out;
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "design_notes": "Matched Near-Transfer (textbook/classroom) vs Uncued Far-Transfer (messy industry/interview) diagnostic pairs across the 3 flagship APPM/DS skill families. Administer Far tasks BEFORE Near tasks (or randomized order) so textbook phrasing does not cue the method. Never initialize Far mastery from Near mastery.",
+  "design_notes": "Six matched classroom and applied cases. Administer the Far block first unless a prospective counterbalanced assignment specifies Near first. Release case rubrics after the battery is complete. Keep Near and Far mastery separate.",
   "pairs": [
     {
       "pair_id": "pair_ab_peeking_01",
@@ -59,6 +59,66 @@
           "assumption_diagnosis": "Explains why fixed step size exceeds 2/L smoothness limit under unscaled features and why local linearization fails outside small neighborhoods or under heavy tails.",
           "method_adaptation": "Standardizes features / uses adaptive optimizer + gradient clipping + LR warmup; replaces local linear risk bound with non-local stress simulation / CVaR.",
           "verification": "Logs gradient norms and loss vs learning-rate sweep; validates tail losses via out-of-sample stress backtesting."
+        }
+      }
+    },
+    {
+      "pair_id": "pair_bayes_threshold_01",
+      "skill_family": "bayes_to_decision_thresholding",
+      "concept_id": "bayes_theorem",
+      "near_item": {
+        "item_id": "near_bayes_01",
+        "prompt_en": "Two classes are equally common. A signal fires for 90% of class A and 1% of class B. Use Bayes' rule to find P(A | signal). If both mistakes cost one unit and correct actions are free, at what posterior probability should you choose A?",
+        "key_points": ["P(A | signal) = 0.45 / (0.45 + 0.005), about 98.9%.", "Choose A above 0.5 because the expected loss of choosing A is 1-p and the loss of choosing B is p. Either action is optimal at equality."]
+      },
+      "far_item_uncued": {
+        "item_id": "far_payments_01",
+        "prompt_en": "A payments team wants to block every purchase its alert flags. In an audit it flagged 90% of fraudulent purchases and 1% of legitimate ones. In a typical 100,000 live purchases, about 100 are fraudulent. A false block costs $15 and a missed fraud costs $200. Correct decisions cost nothing. Would you approve the rule at those rates? A new merchant now supplies half the traffic. What would you check before rollout?",
+        "rubric": {
+          "concept_selection": "Reconstructs the live alert population (90 frauds and 999 legitimate purchases) and compares expected losses for blocking versus allowing an alert.",
+          "assumption_diagnosis": "Explains why the 90% catch rate alone cannot predict alert precision and why a changed merchant mix can invalidate probabilities estimated in the audit.",
+          "method_adaptation": "Uses the $15/(15+200) cutoff (about 7.0%) and supports blocking alerts at the stated rates (90/1089, about 8.3%) pending validation on the new traffic.",
+          "verification": "Checks observed fraud frequency against predicted risk in recent merchant or score groups using mature labels, and compares dollar loss against the current rule on a later untouched sample."
+        }
+      }
+    },
+    {
+      "pair_id": "pair_mle_censoring_01",
+      "skill_family": "mle_to_censored_and_misspecified_modeling",
+      "concept_id": "mle",
+      "near_item": {
+        "item_id": "near_likelihood_01",
+        "prompt_en": "For n independent, fully observed positive lifetimes from an exponential distribution with rate r, write the likelihood and derive the maximum likelihood estimate. Under the usual regularity conditions, how would you estimate its standard error from the log-likelihood?",
+        "key_points": ["L(r) = r^n exp(-r sum(t)). The score n/r - sum(t) vanishes at r_hat = n/sum(t).", "At a regular interior optimum the observed information is n/r_hat^2, giving an approximate standard error r_hat/sqrt(n)."]
+      },
+      "far_item_uncued": {
+        "item_id": "far_retention_01",
+        "prompt_en": "On June 30 a subscription analyst exports signup dates and any cancellation dates. She drops accounts still paying and uses the average completed tenure to predict when new customers will leave. Cancellations cluster on renewal days. How would you use the records to build the forecast, and how would you check whether it captures when customers leave?",
+        "rubric": {
+          "concept_selection": "Treats tenure as time to cancellation and recognizes active accounts as right-censored observations.",
+          "assumption_diagnosis": "Explains how dropping active accounts favors shorter spells and why renewal-day spikes challenge a constant hazard.",
+          "method_adaptation": "Under independent administrative censoring, includes each active account via S(time observed) and each cancellation via its event-time density or probability. Allows the hazard to vary around renewals.",
+          "verification": "Audits event flags and follow-up times against the extract date, then compares fitted retention with a Kaplan-Meier curve around renewals on a later cohort."
+        }
+      }
+    },
+    {
+      "pair_id": "pair_shift_temporal_01",
+      "skill_family": "bias_variance_to_temporal_shift_validation",
+      "concept_id": "bias_variance",
+      "near_item": {
+        "item_id": "near_regularization_01",
+        "prompt_en": "With i.i.d. training and test draws, write the bias-variance decomposition of expected squared prediction error at a fixed input. As ridge regularization increases, what tradeoff would you expect, and how could you select the penalty?",
+        "key_points": ["Expected squared prediction error equals squared bias plus prediction variance plus irreducible noise.", "Increasing shrinkage typically reduces variance at the expense of bias. Compare candidate penalties by mean validation error across training folds and reserve test data for the final evaluation."]
+      },
+      "far_item_uncued": {
+        "item_id": "far_forecast_01",
+        "prompt_en": "Each morning a grocer predicts total sales over the next seven days. An analyst shuffles daily rows, picks the model setting with the lowest average error and promises the same error next month. A delivery promotion started last week. Would you ship that setting? What would you do first?",
+        "rubric": {
+          "concept_selection": "Connects model complexity to out-of-period prediction error and identifies the forecast origin as the boundary for available information.",
+          "assumption_diagnosis": "Explains how adjacent seven-day targets share sales and how the promotion can change customer mix or demand within the same customer group.",
+          "method_adaptation": "Recreates past forecast origins using only features and completed labels available then. Compares settings on recent forward validation windows using a justified complexity control such as tree depth, feature count, early stopping or regularization.",
+          "verification": "Compares the chosen setting with a baseline on an untouched later block and checks feature mix and within-group errors as new outcomes arrive."
         }
       }
     }

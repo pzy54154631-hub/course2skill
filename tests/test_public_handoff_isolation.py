@@ -68,6 +68,15 @@ def test_registered_syllabusguard_ids_validate():
     assert PublicConceptHandoff.model_validate({**PUBLIC, "concept_ids": ids}).concept_ids == ids
 
 
+def test_handoff_schema_metadata_matches_public_contract():
+    assert CONTRACT.schema["$id"] == "https://edu-oss.local/schemas/public_concept_handoff.schema.json"
+    assert CONTRACT.schema["title"] == "Public Concept Handoff Schema (SyllabusGuard -> Course2Skill)"
+    assert CONTRACT.schema["description"] == (
+        "Byte-identical structural mirror enforcing physical noninterference between SyllabusGuard and Course2Skill. "
+        "Accepts ONLY coarse canonical concept IDs and user presentation/role preferences; rejects homework text, "
+        "syllabi, grades, classroom BKT mastery priors, personality traits, GPA, budget, and visa records.")
+
+
 def test_exact_allowlist_and_required_properties():
     schema = PublicConceptHandoff.model_json_schema()
     for key in ("properties", "required"):

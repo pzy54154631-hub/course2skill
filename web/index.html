@@ -6,6 +6,14 @@
   <title>Course2Skill · Classroom-to-Industry Transfer Lab</title>
   <meta name="description" content="Explore how coursework transfers to industry skills, measure your observed Near and Far performance, and practice technical communication.">
   <link rel="icon" href="data:,">
+  <script>
+    /* Apply a saved theme choice before first paint. With no saved choice the page
+       follows the operating-system setting. */
+    try {
+      var savedTheme = localStorage.getItem('course2skill.theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') document.documentElement.setAttribute('data-theme', savedTheme);
+    } catch (_) { /* Storage unavailable. */ }
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -30,6 +38,7 @@
         <span class="switch-track" aria-hidden="true"></span>
         <span>International recruiting overlay</span>
       </label>
+      <button type="button" class="btn theme-toggle" id="toggle-theme" aria-label="Switch color theme">Light theme</button>
       <button type="button" class="btn" id="open-handoff">Import concept handoff</button>
     </div>
   </header>
@@ -42,6 +51,7 @@
     <a href="#practice" data-view="practice"><span class="step-num">3</span>Practice interview and workplace</a>
   </nav>
 
+  <div class="page-wash">
   <main id="main" tabindex="-1">
     <div id="offline-banner" class="notice critical" role="alert" hidden>
       <strong>The local server is not reachable.</strong>
@@ -52,6 +62,7 @@
     <!-- 1. Explore -->
     <section id="view-explore" class="view" aria-labelledby="explore-title">
       <div class="view-head">
+        <span class="eyebrow">Step 1 · Six skill families</span>
         <h2 id="explore-title">Explore the transfer graph</h2>
         <p>Each path links a course concept to an industry skill and the roles where that skill is used. Open a path to see which textbook assumptions break in production and which skills sit outside the coursework.</p>
       </div>
@@ -64,18 +75,36 @@
         </div>
         <p id="search-status" class="muted" aria-live="polite"></p>
       </form>
+      <div class="filters">
+        <div class="filter-group">
+          <span class="filter-label" id="role-filter-label" data-term="target_role">Target role</span>
+          <div id="role-filters" class="pill-row" role="group" aria-labelledby="role-filter-label"></div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label" id="quick-filter-label" data-term="quick_search">Quick search</span>
+          <div id="quick-filters" class="pill-row" role="group" aria-labelledby="quick-filter-label"></div>
+        </div>
+        <p id="filter-status" class="muted" aria-live="polite"></p>
+      </div>
 
       <div class="card graph-card">
         <div class="graph-head" aria-hidden="true">
           <span data-term="course_concept">Course concept</span>
           <span data-term="industry_skill">Industry skill</span>
-          <span data-term="role_relevance">Role relevance</span>
+          <span data-term="role_relevance">Target role · relevance</span>
         </div>
         <div id="graph" class="graph">
           <svg id="graph-links" aria-hidden="true"></svg>
           <div class="graph-col" id="col-concept"></div>
           <div class="graph-col" id="col-skill"></div>
           <div class="graph-col" id="col-role"></div>
+        </div>
+        <div class="graph-legend">
+          <span class="muted" data-term="mapping_status">Mapping status</span>
+          <span class="status-badge status-proposed">Proposed</span>
+          <span class="status-badge status-expert_reviewed">Expert Reviewed</span>
+          <span class="status-badge status-empirically_tested">Empirically Tested</span>
+          <span class="muted">Status describes how far the mapping itself has been reviewed. Hover a node to trace its path.</span>
         </div>
         <p class="footnote" id="graph-note"></p>
       </div>
@@ -86,13 +115,14 @@
     <!-- 2. Diagnose -->
     <section id="view-diagnose" class="view" aria-labelledby="diagnose-title" hidden>
       <div class="view-head">
+        <span class="eyebrow">Step 2 · Far before Near</span>
         <h2 id="diagnose-title">Diagnose your transfer gap</h2>
-        <p>Work the applied cases cold, then the matched textbook items. You get both absolute scores and the observed gap between them, with intervals that show how much a short battery can tell you.</p>
+        <p>Work through the applied cases first, then the matched textbook items. You get both absolute scores and the observed gap between them, with intervals that show how much a short battery can tell you.</p>
       </div>
 
       <div class="card" id="drill-card">
         <div class="card-head">
-          <h3>Uncued far-transfer drill</h3>
+          <h3>Far-transfer drill</h3>
           <span class="badge neutral">Far before Near</span>
         </div>
         <div id="drill" class="stack"></div>
@@ -104,12 +134,20 @@
           <span class="badge accent" data-term="observed_battery_gap">Observed Battery Gap</span>
         </div>
         <div id="gap" class="stack"></div>
+        <div class="preview-launch">
+          <button type="button" class="btn" id="gap-preview-run" aria-expanded="false" aria-controls="gap-preview-box">Run Guided Illustrative Gap Preview</button>
+          <span class="badge synthetic">Synthetic benchmark · not your data</span>
+        </div>
+        <details id="gap-preview-box" class="preview-box">
+          <summary><span data-term="methodology_preview">Methodology Preview (Synthetic Benchmark)</span></summary>
+          <div id="gap-preview" class="stack"></div>
+        </details>
       </div>
 
       <div class="card" id="evsi-card">
         <div class="card-head">
           <h3>Next-step selector</h3>
-          <span class="badge neutral">Expected value of sample information</span>
+          <span class="badge neutral" data-term="evsi">Expected value of sample information</span>
         </div>
         <p class="card-lead">Decide whether one more probe is worth its cost before you commit to an action. Probes gather evidence. Terminal actions end the decision.</p>
         <div id="evsi" class="stack"></div>
@@ -119,6 +157,7 @@
     <!-- 3. Practice -->
     <section id="view-practice" class="view" aria-labelledby="practice-title" hidden>
       <div class="view-head">
+        <span class="eyebrow">Step 3 · Communication coach</span>
         <h2 id="practice-title">Practice interview and workplace communication</h2>
         <p>Three rehearsal formats for every student. Feedback targets structure, evidence, and clarity. Accent and “native-ness” are never graded.</p>
       </div>
@@ -134,6 +173,7 @@
       </div>
     </section>
   </main>
+  </div>
 
   <footer class="site-footer">
     <p>Course2Skill works on public course concepts and public industry cases. It does not accept homework, syllabus text, submissions, grades, or mastery estimates. Role relevance is not an employment forecast.</p>
@@ -144,7 +184,7 @@
   <aside id="drawer-overlay" class="drawer" role="dialog" aria-modal="true" aria-labelledby="overlay-title" hidden>
     <div class="drawer-head">
       <h2 id="overlay-title">International recruiting overlay</h2>
-      <button type="button" class="btn icon" data-close aria-label="Close overlay">✕</button>
+      <button type="button" class="btn icon-only" data-close aria-label="Close overlay">✕</button>
     </div>
     <div class="drawer-body" id="overlay-body"></div>
   </aside>
@@ -152,7 +192,7 @@
   <aside id="drawer-handoff" class="drawer" role="dialog" aria-modal="true" aria-labelledby="handoff-title" hidden>
     <div class="drawer-head">
       <h2 id="handoff-title">Import public concept handoff</h2>
-      <button type="button" class="btn icon" data-close aria-label="Close import">✕</button>
+      <button type="button" class="btn icon-only" data-close aria-label="Close import">✕</button>
     </div>
     <div class="drawer-body">
       <p>SyllabusGuard can pass along coarse public concept IDs and display preferences. Nothing else crosses over: any other field, and any ID outside the public concept registry, is rejected before processing and nothing is kept.</p>

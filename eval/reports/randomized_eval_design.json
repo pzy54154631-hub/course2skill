@@ -1,0 +1,29 @@
+{
+  "arms": [
+    "assumption_delta_drill",
+    "classroom_concept_review"
+  ],
+  "scheduled_minutes_per_arm": 20,
+  "candidate_families": [
+    "stat_testing_to_ab_experimentation",
+    "linalg_svd_to_stable_ml_preprocessing",
+    "calc_gradients_to_optimization_diagnostics",
+    "bayes_to_decision_thresholding",
+    "mle_to_censored_and_misspecified_modeling",
+    "bias_variance_to_temporal_shift_validation"
+  ],
+  "protocol": "Lock roster, seed and item families before assignment. Withhold feedback during assessment. Blind rubric raters to arm. Primary endpoint is uncued transfer on an unseen family at day 14. Immediate unseen-family transfer is secondary/exploratory. Sum four 0-2 dimensions per case. Keep all randomized learners in the CSV, including those lost to follow-up. Analyze by assignment with Welch intervals.",
+  "power_planning_assumptions": {
+    "assumed_standardized_effect": 0.5,
+    "alpha": 0.05,
+    "target_power": 0.8,
+    "achieved_planning_power": 0.8014595579222544,
+    "analyzable_per_arm": 64,
+    "assumed_attrition": 0.15,
+    "randomize_per_arm": 76
+  },
+  "analysis": {
+    "status": "design_only",
+    "observed_learners": 0
+  }
+}
