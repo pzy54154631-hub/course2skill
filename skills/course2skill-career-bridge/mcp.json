@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "course2skill": {
+      "command": "python",
+      "args": [
+        "-m",
+        "course2skill.mcp_server",
+        "--career"
+      ],
+      "env": {
+        "CUDA_VISIBLE_DEVICES": "",
+        "PYTHONUTF8": "1"
+      }
+    }
+  }
+}

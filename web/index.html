@@ -24,7 +24,7 @@
       <span class="brand-mark" aria-hidden="true">C2S</span>
       <div>
         <h1>Course2Skill</h1>
-        <p>Classroom-to-industry transfer lab for STEM and data science undergraduates</p>
+        <p>Classroom to job &amp; interview practice</p>
       </div>
     </div>
     <div class="prefs">
@@ -64,6 +64,27 @@
 
     <!-- 1. Explore -->
     <section id="view-explore" class="view" aria-labelledby="explore-title">
+      <section class="career-showcase" aria-labelledby="career-head">
+        <div class="career-heading"><div>
+          <p class="studio-kicker">Career studio</p>
+          <h2 id="career-head">Where coursework meets the job</h2>
+          <p>Choose your major to see the assumption that breaks on the job.</p>
+        </div><span class="catalog-count" id="career-count"></span></div>
+        <div class="major-strip" id="major-strip" role="group" aria-label="Filter by discipline"></div>
+        <form id="studio-course-search" class="studio-lookup" role="search">
+          <label for="studio-course-label">Find your course</label>
+          <div><input id="studio-course-label" type="search" maxlength="200" required placeholder="Operating Systems, 计量经济学, APPM 2360">
+            <button type="submit" class="btn">Map course</button></div>
+          <p id="studio-course-results" role="status"></p>
+        </form>
+        <div class="career-route">
+          <label>Course pathway<select id="career-family"></select></label>
+          <div id="career-courses" class="course-labels"></div>
+        </div>
+        <div class="failure-pair" id="career-showcase-detail"></div>
+        <button id="career-open" class="btn primary" disabled>Open artifact workspace</button>
+        <p id="career-catalog-status" role="status"></p>
+      </section>
       <div class="view-head">
         <span class="eyebrow">Step 1 · Six skill families</span>
         <h2 id="explore-title">Explore the transfer graph</h2>
@@ -197,6 +218,38 @@
 
     <!-- 3. Practice -->
     <section id="view-practice" class="view" aria-labelledby="practice-title" hidden>
+      <section id="artifact-studio" class="career-studio" aria-labelledby="studio-title">
+        <div class="studio-controls">
+          <p class="studio-kicker">Career studio</p>
+          <h2 id="studio-title">Artifact workspace</h2>
+          <label>Course pathway<select id="artifact-family"></select></label>
+          <label>Deliverable<select id="artifact-type">
+            <option value="interview_prep">Interview prep card</option>
+            <option value="resume_star">Resume STAR upgrade</option>
+            <option value="study_plan_7day">Seven-day bridge plan</option>
+          </select></label>
+          <label>Target market<select id="artifact-market">
+            <option value="global">Global</option><option value="cn">China</option><option value="us">United States</option>
+          </select></label>
+          <label id="artifact-notes-wrap" hidden>Project notes (optional)
+            <textarea id="artifact-notes" maxlength="4000" rows="3" placeholder="Briefly describe what you built and measured. Use your own summary."></textarea>
+            <small>Live mode sends these notes to your provider.</small>
+          </label>
+          <button id="artifact-generate" class="btn primary" disabled>Generate Markdown</button>
+          <ol id="artifact-plan" class="artifact-plan" aria-label="Agent workflow"></ol>
+        </div>
+        <article class="artifact-paper" aria-labelledby="artifact-paper-title">
+          <div class="paper-toolbar"><strong id="artifact-paper-title">Deliverable preview</strong>
+            <span class="paper-format">.md</span></div>
+          <div id="artifact-output" class="paper-body" tabindex="0" data-verbatim></div>
+          <p id="artifact-status" class="footnote" role="status"></p>
+          <div class="button-row paper-actions">
+            <button id="artifact-copy" class="btn small" disabled>Copy Markdown</button>
+            <button id="artifact-download" class="btn small" disabled>Download .md</button>
+            <button id="artifact-rehearse" class="btn small">Rehearse with a stakeholder</button>
+          </div>
+        </article>
+      </section>
       <div class="view-head">
         <span class="eyebrow">Step 3 · Communication coach</span>
         <h2 id="practice-title">Practice interview and workplace communication</h2>

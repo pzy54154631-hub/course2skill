@@ -12,7 +12,7 @@ from . import __version__, services
 from .graph_engine import DATA_ROOT
 from .coach_agent import roleplay_turn
 from .llm_client import LLMClient, ProviderError
-from .schemas import DebriefRequest, RoleplayRequest
+from .schemas import ArtifactRequest, DebriefRequest, Discipline, RoleplayRequest
 
 WEB_ROOT = DATA_ROOT / "web"
 
@@ -66,15 +66,26 @@ def graph():
     return services.graph()
 
 
+@app.get("/api/health")
+def api_health():
+    return {"status": "ok"}
+
+
+@app.get("/api/graph/multi-major")
+def multi_major(discipline: Discipline = "all"):
+    return services.multi_major(discipline)
+
+
 @app.get("/api/graph/map-course")
 def map_course(label: str = Query(min_length=1, max_length=200,
-                                  description="Course code, coarse topic, or concept ID.")):
-    return services.map_course(label)
+                                  description="Course code, coarse topic, or concept ID."),
+               discipline: Discipline | None = None):
+    return services.map_course(label, discipline)
 
 
 @app.post("/api/graph/map-course")
 def map_course_body(request: services.CourseQuery):
-    return services.map_course(request.label)
+    return services.map_course(request.label, request.discipline)
 
 
 @app.get("/api/diagnostic-pairs")
@@ -154,6 +165,12 @@ def agent_debrief(request: DebriefRequest, http: Request, response: Response):
     owner = (_coach_session(http, response) if request.battery_id and request.scored_case_handle
              else http.cookies.get("c2s_practice"))
     return _run(services.agent_debrief, request, owner,
+                lambda: LLMClient.configured(http.headers))
+
+
+@app.post("/api/agent/artifact")
+def artifact(request: ArtifactRequest, http: Request, response: Response):
+    return _run(services.agent_artifact, request, _coach_session(http, response),
                 lambda: LLMClient.configured(http.headers))
 
 

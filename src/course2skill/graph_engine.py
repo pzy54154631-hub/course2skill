@@ -64,7 +64,8 @@ def _label(value: str) -> str:
 class GraphEngine:
     def __init__(self, directory: Path = DATA_ROOT / "community/transfer_graph",
                  pair_path: Path = PAIR_PATH, registry_path: Path = REGISTRY_PATH):
-        paths = sorted(directory.glob("*.json"))
+        # Career-only families have no matched battery or public handoff concept.
+        paths = sorted(p for p in directory.glob("*.json") if p.name != "multi_major_skills.json")
         if not paths:
             raise ValueError("No transfer graphs found")
         self.graphs = [load_graph(path) for path in paths]

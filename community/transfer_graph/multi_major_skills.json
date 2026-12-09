@@ -1,0 +1,881 @@
+{
+  "schema_version": "1.0.0",
+  "canonical_practice": {
+    "stat_testing_to_ab_experimentation": {
+      "resume_measure": {"en":"decision stability across stopping rules","zh":"不同停止规则下的决策稳定性"},
+      "title": {
+        "en": "Hypothesis tests → experiment readouts",
+        "zh": "假设检验 → 线上实验诊断"
+      },
+      "delta_zh": [
+        {
+          "textbook_assumption": "观察数据前即确定样本量，按预定终点检验。",
+          "production_violation": "每天查看 p 值，一旦低于 0.05 就停止实验。",
+          "detection_method": "核查停止日志、p 值的变化及预定与实际停止日期。",
+          "consequence": "第一类错误率升高，超过名义显著性水平。",
+          "justified_response": "预先计算固定样本量，或采用有效的序贯检验。"
+        },
+        {
+          "textbook_assumption": "观察单位独立同分布，分组数量符合预定的均等比例。",
+          "production_violation": "日志错误、机器人流量或用户间干扰可能造成分组失衡及相关性。",
+          "detection_method": "检查分组计数的拟合优度，并核对随机化单位与分析单位。",
+          "consequence": "效应估计可能偏移，标准误可能被低估。",
+          "justified_response": "出现分组比例异常时暂停解读并排查埋点；按用户汇总或使用聚类稳健标准误。"
+        }
+      ],
+      "gaps_zh": [
+        "SQL 聚合与事件日志",
+        "随机化单位核验"
+      ],
+      "interview_prompts": [
+        {
+          "en": "The dashboard turned significant yesterday. Why wait?",
+          "zh": "看板昨天已显著，为什么还要等？"
+        },
+        {
+          "en": "What evidence distinguishes low power from bad assignment?",
+          "zh": "如何区分功效不足与分组异常？"
+        },
+        {
+          "en": "If one user has many sessions, how would you rerun the analysis?",
+          "zh": "同一用户多次访问时，你会怎样重做分析？"
+        }
+      ],
+      "task_ids": [
+        "bird_sql",
+        "infiagent_dabench"
+      ]
+    },
+    "linalg_svd_to_stable_ml_preprocessing": {
+      "resume_measure": {"en":"held-out error and coefficient stability across folds","zh":"留出误差与各折系数稳定性"},
+      "title": {
+        "en": "Linear algebra → stable ML pipelines",
+        "zh": "线性代数 → 稳健建模流水线"
+      },
+      "delta_zh": [
+        {
+          "textbook_assumption": "设计矩阵列满秩，奇异值分布良好，正规矩阵求逆稳定。",
+          "production_violation": "近共线特征、冗余独热编码或传感器噪声可能导致条件数很大。",
+          "detection_method": "查看奇异值谱、条件数和方差膨胀因子。",
+          "consequence": "系数方差变大，轻微扰动就可能改变符号。",
+          "justified_response": "采用岭回归或 Lasso、删除冗余编码，或投影到稳定的奇异方向。"
+        },
+        {
+          "textbook_assumption": "在给定的独立静态矩阵上一次性完成标准化或主成分分析。",
+          "production_violation": "在训练验证划分之前，用全部数据拟合标准化或主成分变换。",
+          "detection_method": "逐折核查预处理管线中拟合与变换的边界。",
+          "consequence": "测试分布信息泄漏，验证结果偏乐观，上线后难以复现。",
+          "justified_response": "在每个训练折内拟合变换，对验证集与测试集仅执行变换。"
+        }
+      ],
+      "gaps_zh": [
+        "交叉验证中的 scikit-learn Pipeline"
+      ],
+      "interview_prompts": [
+        {
+          "en": "Coefficients reverse sign after a small data change. Why?",
+          "zh": "数据略有变化，系数就翻转，为什么？"
+        },
+        {
+          "en": "Where do you fit the scaler in cross-validation?",
+          "zh": "交叉验证时在哪一步拟合标准化参数？"
+        },
+        {
+          "en": "What stability check would justify shipping?",
+          "zh": "什么稳定性检查能支持上线？"
+        }
+      ],
+      "task_ids": [
+        "ds_1000",
+        "mle_bench"
+      ]
+    },
+    "calc_gradients_to_optimization_diagnostics": {
+      "resume_measure": {"en":"gradient range and validation loss","zh":"梯度范围与验证损失"},
+      "title": {
+        "en": "Gradients → optimization stability",
+        "zh": "梯度与泰勒展开 → 优化稳定性"
+      },
+      "delta_zh": [
+        {
+          "textbook_assumption": "梯度无噪声，函数全局光滑、条件良好且高阶导数有界。",
+          "production_violation": "小批量梯度方差大、特征尺度差异大，损失可能不光滑或呈重尾。",
+          "detection_method": "查看梯度范数分布、不同学习率下的损失震荡及残差尾部。",
+          "consequence": "梯度下降可能震荡或发散，局部泰勒近似可能低估极端风险。",
+          "justified_response": "先核验光滑性与有界性；比较尺度归一化、梯度裁剪、学习率预热或非局部模拟。"
+        }
+      ],
+      "gaps_zh": [
+        "PyTorch／NumPy 数值调试"
+      ],
+      "interview_prompts": [
+        {
+          "en": "Why can the same step size diverge on new inputs?",
+          "zh": "为什么相同步长遇到新输入就可能发散？"
+        },
+        {
+          "en": "Which gradient traces separate scale mismatch from noise?",
+          "zh": "哪些梯度轨迹能区分尺度失衡与噪声？"
+        },
+        {
+          "en": "When would you discard a local Taylor approximation?",
+          "zh": "何时应放弃局部泰勒近似？"
+        }
+      ],
+      "task_ids": [
+        "ds_1000",
+        "mle_bench"
+      ]
+    },
+    "bayes_to_decision_thresholding": {
+      "resume_measure": {"en":"false-block and missed-fraud costs on mature labels","zh":"成熟标签上的误拦与漏拦成本"},
+      "title": {
+        "en": "Bayes’ rule → fraud decisions",
+        "zh": "贝叶斯定理 → 欺诈决策"
+      },
+      "delta_zh": [
+        {
+          "textbook_assumption": "平衡样本中，欺诈与正常交易的先验概率相同。",
+          "production_violation": "线上欺诈仅占 0.1%，很小的误报率也可能让误报多于真警报。",
+          "detection_method": "利用有代表性且标签完整的流量估计发生率，在目标工作点重建真、假警报计数。",
+          "consequence": "用平衡样本估计精确率，会高估应当拦截的警报比例。",
+          "justified_response": "按线上发生率应用贝叶斯公式，并用当前流量核验类条件警报率。"
+        },
+        {
+          "textbook_assumption": "后验概率已校准，且两类错误的代价相同，此时最优阈值为 0.5。",
+          "production_violation": "误拦和漏拦的金额损失不同，商户与客户构成变化还会改变分数段内的实际风险。",
+          "detection_method": "按分数段和时期比较预测与成熟标签，并和业务团队估计各类错误成本。",
+          "consequence": "高准确率的规则仍可能造成损失；过时的概率也会扭曲决策。",
+          "justified_response": "用近期代表性样本校准；比较 (1−p)×误拦成本与 p×漏拦成本，在留出的后续人群上核验金额损失。"
+        }
+      ],
+      "gaps_zh": [
+        "将交易关联成熟拒付标签并保留被标记交易的放行样本",
+        "与风控团队建立金额损失表"
+      ],
+      "interview_prompts": [
+        {
+          "en": "Why does alert precision fall on live traffic?",
+          "zh": "为什么线上流量的警报精确率会下降？"
+        },
+        {
+          "en": "Can you estimate missed fraud from blocked transactions alone?",
+          "zh": "只看被拦交易能估计漏拦欺诈吗？"
+        },
+        {
+          "en": "What cost shift would change your threshold?",
+          "zh": "哪种成本变化会让你改变阈值？"
+        }
+      ],
+      "task_ids": [
+        "infiagent_dabench",
+        "science_agent_bench"
+      ]
+    },
+    "mle_to_censored_and_misspecified_modeling": {
+      "resume_measure": {"en":"censoring counts and survival calibration","zh":"删失人数与生存率校准情况"},
+      "title": {
+        "en": "Likelihood → censored subscriptions",
+        "zh": "极大似然 → 有删失的订阅数据"
+      },
+      "delta_zh": [
+        {
+          "textbook_assumption": "每条独立观测都是来自假定分布的完整事件时间。",
+          "production_violation": "截至提取日仍活跃的账户仅给出时长下界，只保留已流失账户会偏向短期记录。",
+          "detection_method": "逐账户核对注册、流失及提取日期，按加入批次汇总事件与右删失记录。",
+          "consequence": "只拟合流失样本会低估留存、高估流失率。",
+          "justified_response": "在条件独立删失下，流失事件贡献 f(t)，活跃账户贡献 S(t)；区分失访与管理性截止。"
+        },
+        {
+          "textbook_assumption": "似然设定正确，最优点光滑可识别且位于内部，信息矩阵非奇异。",
+          "production_violation": "恒定风险率可能漏掉续订日高峰，受约束参数也可能落在边界。",
+          "detection_method": "分时长比较拟合生存曲线与 Kaplan–Meier 估计，检查约束边界附近的参数剖面。",
+          "consequence": "模型误设时逆海森矩阵可能低估或高估不确定性，边界上对称 Wald 区间的覆盖率也可能失准。",
+          "justified_response": "引入续订周期效应；常规内部解可用夹心稳健标准误，边界解需要按约束模型校准推断。"
+        }
+      ],
+      "gaps_zh": [
+        "从日志构造入组、取消和观察结束时间",
+        "拟合生存曲线并检查约束优化输出"
+      ],
+      "interview_prompts": [
+        {
+          "en": "Why keep a subscription that never cancelled?",
+          "zh": "为何要保留尚未取消的订阅？"
+        },
+        {
+          "en": "What happens if cancellation spikes on renewal days?",
+          "zh": "若用户集中在续约日取消，模型会怎样？"
+        },
+        {
+          "en": "How would you verify the timestamp used for censoring?",
+          "zh": "你如何核查删失时间戳？"
+        }
+      ],
+      "task_ids": [
+        "science_agent_bench",
+        "mle_bench"
+      ]
+    },
+    "bias_variance_to_temporal_shift_validation": {
+      "resume_measure": {"en":"forecast error by horizon at historical cutoffs","zh":"各历史截点按预测期拆分的误差"},
+      "title": {
+        "en": "Bias and variance → forecast validation",
+        "zh": "偏差与方差 → 时序预测验证"
+      },
+      "delta_zh": [
+        {
+          "textbook_assumption": "样本行独立可交换，随机交叉验证能够代表测试误差。",
+          "production_violation": "相邻预测相关且目标时间窗重叠，随机划分可能用到预测时尚未到达的标签。",
+          "detection_method": "回放预测截止点，逐项核查训练标签与验证特征在当时是否可用。",
+          "consequence": "未来信息会偏袒拟合局部波动的模型，使离线误差偏低。",
+          "justified_response": "使用滚动预测起点，仅在训练窗口内拟合预处理，排除标签尚未到达的训练行。"
+        },
+        {
+          "textbook_assumption": "训练和未来数据来自平稳分布，可按验证曲线选择上线参数。",
+          "production_violation": "客户构成改变会移动协变量分布；定价变化也可能改变相同输入所对应的需求。",
+          "detection_method": "跨时期比较特征分布，待标签成熟后再比较相同特征群组中的误差。",
+          "consequence": "历史最佳惩罚参数可能不适合当前环境，仅凭特征直方图无法判断概念漂移。",
+          "justified_response": "按近期滚动起点比较惩罚参数与训练窗口，保留较晚时段作终评，并分预测跨度与基线比较损失。"
+        }
+      ],
+      "gaps_zh": [
+        "按特征和标签可用时间关联数据",
+        "滚动起点回测并分预测期监控"
+      ],
+      "interview_prompts": [
+        {
+          "en": "Which labels were actually available at the forecast origin?",
+          "zh": "预测起点时有哪些标签已经可用？"
+        },
+        {
+          "en": "Why would a random split reward a larger model?",
+          "zh": "随机划分为何可能偏爱更大的模型？"
+        },
+        {
+          "en": "What would you monitor when demand changes?",
+          "zh": "需求变化后你将监控什么？"
+        }
+      ],
+      "task_ids": [
+        "ds_1000",
+        "mle_bench"
+      ]
+    }
+  },
+  "skill_families": [
+    {
+      "family_id": "cs_dsa_to_production_latency",
+      "resume_measure": {"en":"tail latency and lock wait under the same request trace","zh":"同一请求轨迹下的尾延迟与锁等待时间"},
+      "interview_frameworks": [
+        {
+          "en": "Separate queue time from service time at fixed arrival rate. Compare percentiles by endpoint and key.",
+          "zh": "固定到达率，将排队与处理耗时拆开，按接口和键比较延迟分位数。"
+        },
+        {
+          "en": "Change only memory layout, then only lock granularity. Compare cache misses per lookup and blocked time.",
+          "zh": "先只改内存布局，再只改锁粒度，分别比较每次查找的缓存未命中和阻塞时间。"
+        },
+        {
+          "en": "Replay a shifted key distribution. Set a rollback trigger on tail latency and memory cost.",
+          "zh": "回放热点迁移后的流量，以尾延迟与内存开销设回退条件。"
+        }
+      ],
+      "discipline": "cs_swe",
+      "title": {
+        "en": "Big-O → production tail latency",
+        "zh": "算法复杂度 → 高并发尾延迟"
+      },
+      "courses": [
+        "数据结构与算法",
+        "数据结构",
+        "算法",
+        "Data Structures",
+        "Data Structures and Algorithms",
+        "CSCI 2270",
+        "Algorithms"
+      ],
+      "target_roles": [
+        "Backend engineer",
+        "Performance engineer"
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": {
+            "en": "Each lookup costs the same on a single worker.",
+            "zh": "单线程模型中每次查找成本相同。"
+          },
+          "production_violation": {
+            "en": "Pointer chasing misses cache and a shared lock serializes a burst of requests.",
+            "zh": "指针跳转导致缓存未命中，共享锁让突发请求排队。"
+          },
+          "detection_method": {
+            "en": "Replay a fixed arrival trace. Compare p99, cache misses and lock wait as worker count rises.",
+            "zh": "固定到达流量回放，增加线程数，对比 p99、缓存未命中和等锁时间。"
+          },
+          "consequence": {
+            "en": "Median service time hides long queues for a few customers.",
+            "zh": "中位服务时间掩盖了少数用户的长排队时间。"
+          },
+          "justified_response": {
+            "en": "Compare a contiguous layout with lock partitioning separately under the same key distribution.",
+            "zh": "固定键分布，分别测试连续存储与分片锁，以区分两种收益。"
+          }
+        }
+      ],
+      "external_skill_gaps": [
+        {
+          "en": "Open-loop load testing",
+          "zh": "开放式负载测试"
+        },
+        {
+          "en": "CPU cache and lock profiling",
+          "zh": "CPU 缓存与锁等待分析"
+        }
+      ],
+      "interview_prompts": [
+        {
+          "en": "The median improved but p99 doubled. What would you measure first?",
+          "zh": "中位延迟下降而 p99 翻倍，你会先测什么？"
+        },
+        {
+          "en": "How would you isolate cache misses from lock contention?",
+          "zh": "如何区分缓存未命中与锁竞争？"
+        },
+        {
+          "en": "What happens when yesterday’s hot keys change?",
+          "zh": "热点键发生变化时，你的方案还能成立吗？"
+        }
+      ],
+      "practice_tasks": [
+        {
+          "name": "YCSB",
+          "url": "https://github.com/brianfrankcooper/YCSB",
+          "exercise": {
+            "en": "Compare uniform and Zipfian reads at a fixed offered load.",
+            "zh": "固定输入负载，对比均匀读取与 Zipf 热点读取。"
+          }
+        },
+        {
+          "name": "Google Benchmark",
+          "url": "https://github.com/google/benchmark",
+          "exercise": {
+            "en": "Compare array and linked lookup with identical keys and sizes.",
+            "zh": "用相同键与规模比较数组和链式结构的查找开销。"
+          }
+        }
+      ]
+    },
+    {
+      "family_id": "cs_db_to_distributed_consistency",
+      "resume_measure": {"en":"stale reads and per-shard load under key skew","zh":"键分布倾斜下的陈旧读取与分片负载"},
+      "interview_frameworks": [
+        {
+          "en": "Follow the commit version through the write acknowledgement, read router and replica replay position.",
+          "zh": "沿提交版本核对写入确认、读路由与副本回放位置。"
+        },
+        {
+          "en": "Break down reads and writes by tenant. Replicas share reads while the write leader still serializes a hot key.",
+          "zh": "按租户拆分读写，副本可分担读取，热点键的写入仍集中在主节点。"
+        },
+        {
+          "en": "Specify read-your-writes scope. Compare waiting for a version with falling back to the primary and measure the delay.",
+          "zh": "界定写后可读范围，对比等待版本追平与回主库的延迟。"
+        }
+      ],
+      "discipline": "cs_swe",
+      "title": {
+        "en": "ACID → hot shards and stale reads",
+        "zh": "关系数据库 → 热点分片与副本延迟"
+      },
+      "courses": [
+        "数据库系统",
+        "数据库",
+        "操作系统",
+        "计算机网络",
+        "Databases",
+        "Database Systems",
+        "Operating Systems",
+        "Computer Networks",
+        "Relational Databases"
+      ],
+      "target_roles": [
+        "Database engineer",
+        "Distributed systems engineer"
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": {
+            "en": "A committed write is immediately visible to the next query on the same primary.",
+            "zh": "在同一主库上提交后，下次读取即可看到新值。"
+          },
+          "production_violation": {
+            "en": "A hot tenant overloads one shard while a follower serves an older version.",
+            "zh": "热点租户压满单个分片，从库仍在返回旧版本。"
+          },
+          "detection_method": {
+            "en": "Trace each key to its shard and compare write and read version tokens across replicas.",
+            "zh": "按键追踪分片，对比主从的写入与读取版本标记。"
+          },
+          "consequence": {
+            "en": "A user sees a saved change disappear after refreshing the page.",
+            "zh": "用户刷新页面后，刚保存的修改消失。"
+          },
+          "justified_response": {
+            "en": "Pin read-after-write requests to a caught-up replica or primary. Split hot keys only after measuring skew.",
+            "zh": "将写后读取路由到追平的副本或主库，确认倾斜后再拆分热点键。"
+          }
+        }
+      ],
+      "external_skill_gaps": [
+        {
+          "en": "Shard skew histograms",
+          "zh": "分片负载分布图"
+        },
+        {
+          "en": "Replica lag instrumentation",
+          "zh": "副本延迟监测"
+        }
+      ],
+      "interview_prompts": [
+        {
+          "en": "A checkout is committed but missing on refresh. Where do you trace it?",
+          "zh": "订单已提交，刷新却找不到，你如何追踪？"
+        },
+        {
+          "en": "Why would adding replicas leave the hot shard overloaded?",
+          "zh": "为什么增加副本后热点分片仍过载？"
+        },
+        {
+          "en": "What freshness promise can you keep during failover?",
+          "zh": "故障切换时还能兑现什么读取新鲜度承诺？"
+        }
+      ],
+      "practice_tasks": [
+        {
+          "name": "YCSB",
+          "url": "https://github.com/brianfrankcooper/YCSB",
+          "exercise": {
+            "en": "Compare per-shard load for sequential and skewed keys.",
+            "zh": "比较顺序键与热点键下各分片的负载。"
+          }
+        },
+        {
+          "name": "BenchBase",
+          "url": "https://github.com/cmu-db/benchbase",
+          "exercise": {
+            "en": "Replay a transactional workload and add a version check after each commit.",
+            "zh": "回放事务负载，为每次提交增加一次版本读取检查。"
+          }
+        }
+      ]
+    },
+    {
+      "family_id": "econ_ols_to_causal_endogeneity",
+      "resume_measure": {"en":"cohort-specific effects and trend sensitivity bounds","zh":"分队列效应与趋势敏感性边界"},
+      "interview_frameworks": [
+        {
+          "en": "Align cohorts by adoption date and check whether the comparison is already treated or selected on a downturn.",
+          "zh": "按实施时点对齐队列，检查对照组是否已受干预或正处于下滑期。"
+        },
+        {
+          "en": "Use interval widths and a substantively meaningful trend deviation. Repeat inference across that range.",
+          "zh": "以区间宽度和有实质意义的偏离量为依据，在该范围内重做推断。"
+        },
+        {
+          "en": "Specify a placebo outcome and credible trend bounds. Withdraw attribution if plausible deviations reverse the effect.",
+          "zh": "预先选定安慰剂结局与可信趋势范围；若合理偏离使效应反向，应撤回归因。"
+        }
+      ],
+      "discipline": "econ_fin",
+      "title": {
+        "en": "Econometrics → policy endogeneity",
+        "zh": "计量经济学 → 内生性与政策归因"
+      },
+      "courses": [
+        "计量经济学",
+        "宏观经济学",
+        "微观经济学",
+        "Econometrics",
+        "Introductory Econometrics",
+        "Difference in Differences",
+        "Causal Inference"
+      ],
+      "target_roles": [
+        "Policy analyst",
+        "Quantitative economist"
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": {
+            "en": "Without the policy, treated and comparison regions would follow parallel trends.",
+            "zh": "若无政策干预，处理组与对照组会沿平行趋势发展。"
+          },
+          "production_violation": {
+            "en": "Officials prioritize already declining regions. Participation and rollout timing both select on outcomes.",
+            "zh": "政策优先投向已在下滑的地区，参与和实施时点都受结果影响。"
+          },
+          "detection_method": {
+            "en": "Plot cohort-specific pre-trends and placebo dates, and inspect the assignment rule.",
+            "zh": "分批绘制政策前趋势，设置安慰剂日期，核对分配规则。"
+          },
+          "consequence": {
+            "en": "A rebound can look like a policy benefit even when the policy did nothing.",
+            "zh": "即使政策无效，自然反弹也可能被误判为政策收益。"
+          },
+          "justified_response": {
+            "en": "Compare credible untreated cohorts at each date and report sensitivity to departures from parallel trends.",
+            "zh": "按时点选择可信的未处理队列，报告偏离平行趋势时的敏感性。"
+          }
+        }
+      ],
+      "external_skill_gaps": [
+        {
+          "en": "Event-study diagnostics",
+          "zh": "事件研究诊断"
+        },
+        {
+          "en": "Sensitivity analysis for parallel trends",
+          "zh": "平行趋势敏感性分析"
+        }
+      ],
+      "interview_prompts": [
+        {
+          "en": "Why are the earliest adopters a risky comparison group?",
+          "zh": "为何最早采用政策的地区可能不适合作为对照？"
+        },
+        {
+          "en": "Pre-trend coefficients are noisy. How much can they rule out?",
+          "zh": "政策前系数噪声很大时，究竟能排除多大的偏差？"
+        },
+        {
+          "en": "Which result would make you withdraw the causal claim?",
+          "zh": "什么结果会让你撤回因果结论？"
+        }
+      ],
+      "practice_tasks": [
+        {
+          "name": "did",
+          "url": "https://github.com/bcallaway11/did",
+          "exercise": {
+            "en": "Use the staggered adoption example and compare group-time effects.",
+            "zh": "用分批实施示例比较组别与时点效应。"
+          }
+        },
+        {
+          "name": "HonestDiD",
+          "url": "https://github.com/asheshrambachan/HonestDiD",
+          "exercise": {
+            "en": "Vary the allowed pre-trend deviation and plot the resulting interval.",
+            "zh": "改变允许的趋势偏离幅度，绘制效应区间。"
+          }
+        }
+      ]
+    },
+    {
+      "family_id": "fin_bs_to_liquidity_slippage",
+      "resume_measure": {"en":"implementation shortfall and unfilled hedge exposure","zh":"执行落差与未成交对冲敞口"},
+      "interview_frameworks": [
+        {
+          "en": "Separate jump exposure between hedge times from spread crossing and impact at execution.",
+          "zh": "区分两次对冲之间的跳跃风险，以及执行时的价差和冲击。"
+        },
+        {
+          "en": "Use arrival midprice, fill timestamps and matched background moves. State the counterfactual you cannot observe.",
+          "zh": "使用到达时中间价、成交时间及同期市场变动，说明不可观测的反事实。"
+        },
+        {
+          "en": "Compare impact saved with exposure while waiting. Repeat under lower depth and a jump in the underlying.",
+          "zh": "比较节省的冲击与等待期间的敞口，在深度下降及标的跳价时复测。"
+        }
+      ],
+      "discipline": "econ_fin",
+      "title": {
+        "en": "Black–Scholes → execution under stress",
+        "zh": "金融工程 → 肥尾行情与执行滑点"
+      },
+      "courses": [
+        "公司金融",
+        "金融工程",
+        "投资组合理论",
+        "Corporate Finance",
+        "Financial Engineering",
+        "Portfolio Theory",
+        "Black-Scholes"
+      ],
+      "target_roles": [
+        "Execution analyst",
+        "Quantitative researcher"
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": {
+            "en": "Continuous hedging is possible at quoted prices with no impact.",
+            "zh": "可以按报价连续对冲且没有市场冲击。"
+          },
+          "production_violation": {
+            "en": "A fat-tail price jump drains book depth. A hedge crosses the spread and moves subsequent fills.",
+            "zh": "肥尾跳价消耗盘口深度，对冲单跨越价差并影响后续成交。"
+          },
+          "detection_method": {
+            "en": "Replay fills against arrival quotes and separate spread, delay and size-dependent impact.",
+            "zh": "对照到达时报价回放成交，区分价差、延迟及随单量变化的冲击。"
+          },
+          "consequence": {
+            "en": "Paper hedge P&L understates realized losses during a liquidity crunch.",
+            "zh": "流动性枯竭时，账面对冲损益会低估实际损失。"
+          },
+          "justified_response": {
+            "en": "Stress wider spreads and smaller depth. Compare sliced and immediate execution including residual risk.",
+            "zh": "模拟价差扩大、深度下降，对比分拆与立即成交的成本及剩余风险。"
+          }
+        }
+      ],
+      "external_skill_gaps": [
+        {
+          "en": "Limit-order-book replay",
+          "zh": "限价订单簿回放"
+        },
+        {
+          "en": "Implementation shortfall attribution",
+          "zh": "执行落差归因"
+        }
+      ],
+      "interview_prompts": [
+        {
+          "en": "The hedge is delta-neutral on paper. Where can losses still enter?",
+          "zh": "账面已实现 Delta 中性，损失还可能从哪里产生？"
+        },
+        {
+          "en": "How do you separate adverse price movement from your own impact?",
+          "zh": "如何区分市场不利波动与自身下单造成的冲击？"
+        },
+        {
+          "en": "When does slicing an order increase exposure?",
+          "zh": "拆单在什么情况下反而增加风险敞口？"
+        }
+      ],
+      "practice_tasks": [
+        {
+          "name": "ABIDES",
+          "url": "https://github.com/abides-sim/abides",
+          "exercise": {
+            "en": "Compare a single order and a sliced order in the same simulated market.",
+            "zh": "在同一模拟市场中比较整单与分拆成交。"
+          }
+        },
+        {
+          "name": "FinRL-Meta",
+          "url": "https://github.com/AI4Finance-Foundation/FinRL-Meta",
+          "exercise": {
+            "en": "Replay one policy across cost assumptions and reconcile net and gross P&L.",
+            "zh": "在不同成本假设下回放同一策略，核对净损益与毛损益。"
+          }
+        }
+      ]
+    },
+    {
+      "family_id": "ece_control_to_sensor_drift",
+      "resume_measure": {"en":"tracking error and recovery time after saturation","zh":"跟踪误差与解除饱和后的恢复时间"},
+      "interview_frameworks": [
+        {
+          "en": "Compare an independent reference with the raw signal at a known input. Separate time drift from input-dependent error.",
+          "zh": "固定输入，用独立基准核对原始信号，区分时间漂移与输入相关误差。"
+        },
+        {
+          "en": "Predict the aliased frequency at each sample rate and compare traces with anti-alias filtering.",
+          "zh": "预测不同采样率下的混叠频率，并与抗混叠滤波后的轨迹比较。"
+        },
+        {
+          "en": "Plot integral state beside requested and applied effort. Compare recovery with clamping enabled.",
+          "zh": "将积分状态、请求控制量及实际控制量绘在一起，对比启用积分限幅后的恢复。"
+        }
+      ],
+      "discipline": "ece_eng",
+      "title": {
+        "en": "Ideal control → sensor drift and saturation",
+        "zh": "理想控制 → 传感器漂移与执行器饱和"
+      },
+      "courses": [
+        "信号与系统",
+        "自动控制原理",
+        "电路原理",
+        "Signals and Systems",
+        "Control Systems",
+        "Feedback Control",
+        "Circuits"
+      ],
+      "target_roles": [
+        "Controls engineer",
+        "Embedded systems engineer"
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": {
+            "en": "The sampled output is exact and the actuator follows every command.",
+            "zh": "采样值精确，执行器可以实现每个控制指令。"
+          },
+          "production_violation": {
+            "en": "Slow sensor drift and quantization mask small errors. Undersampling aliases vibration and a clipped actuator winds up the integrator.",
+            "zh": "传感器漂移和量化掩盖小误差，欠采样造成振动混叠，执行器削顶引起积分饱和。"
+          },
+          "detection_method": {
+            "en": "Log reference and raw sensor together. Compare commanded and applied effort across sample rates.",
+            "zh": "同步记录参考信号与原始测量，改变采样率，对比控制指令与实际输出。"
+          },
+          "consequence": {
+            "en": "The controller overshoots after the actuator leaves its limit.",
+            "zh": "执行器退出限幅后，控制量仍持续过冲。"
+          },
+          "justified_response": {
+            "en": "Check calibration and anti-alias filtering first, then compare recovery with an anti-windup controller.",
+            "zh": "先校准并检查抗混叠滤波，再对比抗积分饱和控制器的恢复过程。"
+          }
+        }
+      ],
+      "external_skill_gaps": [
+        {
+          "en": "Timestamped sensor calibration",
+          "zh": "带时间戳的传感器校准"
+        },
+        {
+          "en": "Saturation and recovery testing",
+          "zh": "限幅与恢复测试"
+        }
+      ],
+      "interview_prompts": [
+        {
+          "en": "How can you distinguish sensor drift from a true change in the plant?",
+          "zh": "如何区分传感器漂移与被控对象的真实变化？"
+        },
+        {
+          "en": "A peak moves when the sampling rate changes. Why?",
+          "zh": "改变采样率后频谱峰值移动，为什么？"
+        },
+        {
+          "en": "Why does error persist after the actuator leaves saturation?",
+          "zh": "执行器解除饱和后，误差为何仍持续？"
+        }
+      ],
+      "practice_tasks": [
+        {
+          "name": "safe-control-gym",
+          "url": "https://github.com/learnsyslab/safe-control-gym",
+          "exercise": {
+            "en": "Replay a CartPole reference with a bounded input and compare recovery traces.",
+            "zh": "为倒立摆仿真设置输入限幅，对比恢复轨迹。"
+          }
+        },
+        {
+          "name": "python-control examples",
+          "url": "https://github.com/python-control/python-control",
+          "exercise": {
+            "en": "Use the cruise-control example to compare integral control with anti-windup.",
+            "zh": "用巡航控制示例对比普通积分控制与抗饱和控制。"
+          }
+        }
+      ]
+    },
+    {
+      "family_id": "bio_rct_to_observational_confounding",
+      "resume_measure": {"en":"covariate balance and dropout by exposure group","zh":"各暴露组的协变量平衡与失访情况"},
+      "interview_frameworks": [
+        {
+          "en": "Draw the eligibility-to-treatment timeline. Compare risk periods under a common time zero.",
+          "zh": "绘制入组至治疗的时间线，使用同一起点比较风险期。"
+        },
+        {
+          "en": "Check overlap and list plausible unrecorded severity factors. Vary their assumed influence in sensitivity analysis.",
+          "zh": "检查重叠性，列出可能漏记的严重度因素，对其影响做敏感性分析。"
+        },
+        {
+          "en": "Tabulate dropout by exposure and baseline risk. Bound outcomes for missing patients and compare the direction of effect.",
+          "zh": "按暴露与基线风险统计失访，给失访者结局设定范围，比较效应方向。"
+        }
+      ],
+      "discipline": "bio_health",
+      "title": {
+        "en": "Randomization → incomplete clinical cohorts",
+        "zh": "随机试验 → 临床队列混杂与失访"
+      },
+      "courses": [
+        "生物统计",
+        "生物统计学",
+        "分子生物学",
+        "Biostatistics",
+        "Molecular Biology",
+        "Clinical Epidemiology"
+      ],
+      "target_roles": [
+        "Healthcare data analyst",
+        "Biostatistician"
+      ],
+      "assumption_delta": [
+        {
+          "textbook_assumption": {
+            "en": "Random assignment balances baseline risks and outcomes are observed at follow-up.",
+            "zh": "随机分配平衡基线风险，随访时可观察到结局。"
+          },
+          "production_violation": {
+            "en": "Treatment follows severity and some patients leave the network before an outcome is recorded.",
+            "zh": "治疗取决于病情严重度，部分患者在记录结局前已离开医疗网络。"
+          },
+          "detection_method": {
+            "en": "Align eligibility, treatment and time zero. Tabulate baseline balance and loss to follow-up by exposure.",
+            "zh": "对齐入组、治疗与起始时间，按暴露组核对基线平衡和失访情况。"
+          },
+          "consequence": {
+            "en": "A difference in observed outcomes can reflect case mix and selective follow-up.",
+            "zh": "可见结局的差异可能来自病例构成及选择性随访。"
+          },
+          "justified_response": {
+            "en": "Specify a target trial, check overlap, and bound conclusions under unmeasured confounding and informative dropout.",
+            "zh": "描述目标试验，检查组间重叠，并评估未测混杂与信息性失访对结论的影响。"
+          }
+        }
+      ],
+      "external_skill_gaps": [
+        {
+          "en": "Cohort time-zero alignment",
+          "zh": "队列起始时间对齐"
+        },
+        {
+          "en": "Censoring sensitivity analysis",
+          "zh": "删失敏感性分析"
+        }
+      ],
+      "interview_prompts": [
+        {
+          "en": "What bias appears if exposure starts after eligibility?",
+          "zh": "若暴露晚于入组开始，会引入什么偏倚？"
+        },
+        {
+          "en": "Balance looks good on recorded covariates. What remains uncertain?",
+          "zh": "已记录协变量平衡后，还存在哪些不确定性？"
+        },
+        {
+          "en": "How would your estimate change if missing patients were sicker?",
+          "zh": "如果失访者病情更重，估计会如何变化？"
+        }
+      ],
+      "practice_tasks": [
+        {
+          "name": "CausSim",
+          "url": "https://github.com/soda-inria/caussim",
+          "exercise": {
+            "en": "Compare adjusted and unadjusted estimates on simulated cohorts with known effects.",
+            "zh": "在已知效应的模拟队列中对比调整前后的估计。"
+          }
+        },
+        {
+          "name": "lifelines",
+          "url": "https://github.com/CamDavidsonPilon/lifelines",
+          "exercise": {
+            "en": "Use a bundled survival dataset and vary the simulated dropout rule.",
+            "zh": "使用自带生存数据集，改变模拟的失访规则。"
+          }
+        }
+      ]
+    }
+  ]
+}

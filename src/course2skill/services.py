@@ -18,7 +18,7 @@ from typing import Literal
 from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import Field, StrictBool, ValidationError, model_validator
 
-from . import coach_agent
+from . import career_graph, coach_agent
 from .comm_coach import AUTHORIZATION_NOTICE, CORE, coach, load_overlay
 from .drill_engine import OBSERVATIONS, DrillSession
 from .evsi import STATES, Action, Probe, ProbeDesign, select_probe
@@ -26,7 +26,7 @@ from .graph_engine import DATA_ROOT, GraphEngine, read_json
 from .llm_client import ProviderError
 from .schemas import (
     Context, DiagnosticBatteryOrder, PublicConceptHandoff, RandomizedAssignment, StrictModel, Text,
-    TransferResponseEvent, DebriefRequest,
+    TransferResponseEvent, DebriefRequest, ArtifactRequest, Discipline,
 )
 from .transfer_models import PFA, battery_schedule, observed_battery_gap
 
@@ -224,6 +224,7 @@ class CoachRequest(StrictModel):
 
 class CourseQuery(StrictModel):
     label: Text = Field(max_length=200, description="Course code, coarse topic, or canonical concept ID.")
+    discipline: Discipline | None = None
 
 
 class DeltaQuery(StrictModel):
@@ -254,12 +255,26 @@ def graph() -> dict:
             "skill_families": [_family(edge) for edge in eng.edges.values()]}
 
 
-def map_course(label: str) -> dict:
+def multi_major(discipline: Discipline = "all") -> dict:
+    catalog = career_graph.families(engine())
+    return {"skill_families": [f for f in catalog.values()
+                               if discipline in ("all", f["discipline"])]}
+
+
+def map_course(label: str, discipline: Discipline | None = None) -> dict:
     eng = engine()
+    legacy = [{**_family(eng.edges[m["edge_id"]]),
+               **{k: v for k, v in m.items() if k != "diagnostic_pair_ids"}}
+              for m in eng.map_course(label)]
+    found = career_graph.matching_families(career_graph.families(eng), label,
+                                           {m["edge_id"] for m in legacy})
+    found = [f for f in found if discipline in (None, "all", f["discipline"])]
+    # Old clients use matches to select a diagnostic. New clients request a
+    # discipline (including all), or use transfer_families for the practice view.
+    career = [{**f, "edge_id": f["family_id"]} for f in found]
     return {"query": label, "role_relevance_note": ROLE_RELEVANCE_NOTE,
-            "matches": [{**_family(eng.edges[match["edge_id"]]),
-                         **{k: v for k, v in match.items() if k != "diagnostic_pair_ids"}}
-                        for match in eng.map_course(label)]}
+            "matches": legacy if legacy and discipline is None else career,
+            "transfer_families": found}
 
 
 def lookup_assumption_deltas(query: str | None = None) -> dict:
@@ -580,7 +595,7 @@ def drill_evaluate(request: DrillEvaluation) -> dict:
                 "order": _order_view(battery.order), "rating_scale": RATING_SCALE, **feedback}
 
 
-def far_transfer_probe(request: FarProbeRequest) -> dict:
+def far_transfer_probe(request: FarProbeRequest, owner: str | None = None) -> dict:
     """Start a battery, read its current step, record a commitment, or score a case."""
     marks = request.observations is not None or request.ratings is not None
     if request.battery_id is None:
@@ -588,7 +603,7 @@ def far_transfer_probe(request: FarProbeRequest) -> dict:
                 or request.exposure_history is not None:
             raise ValueError("Start a battery first. Its battery_id binds every later step")
         return battery_start(BatteryStart(pair_ids=request.pair_ids,
-                                          skill_families=request.skill_families))
+                                          skill_families=request.skill_families), owner)
     if request.pair_ids is not None or request.skill_families is not None:
         raise ValueError("The cases of a battery are frozen when it starts")
     if request.commit_position is not None:
@@ -596,7 +611,7 @@ def far_transfer_probe(request: FarProbeRequest) -> dict:
             raise ValueError("Commit an item or score a case, one step per call")
         return battery_commit(BatteryCommit(
             battery_id=request.battery_id, position=request.commit_position,
-            exposure_history=request.exposure_history or ExposureHistory()))
+            exposure_history=request.exposure_history or ExposureHistory()), owner)
     if request.exposure_history is not None:
         raise ValueError("Exposure history accompanies a commitment")
     if request.pair_id is not None or marks:
@@ -788,6 +803,33 @@ def close_coach_battery(request: DrillProgress, owner: str):
         return {"closed": True}
 
 
+def _check_family_lock(family_id, owner, battery=None):
+    for b in _STORE.batteries.values():
+        if b is not battery and not (owner and b.coach_owner == owner and b.coach_active):
+            continue
+        if any(p not in b.scored and engine().pairs[p]["skill_family"] == family_id for p in b.pair_ids):
+            raise DebriefLocked()
+
+
+def agent_artifact(request: ArtifactRequest, owner: str, client_factory):
+    family = career_graph.families(engine()).get(request.family_id)
+    if not family or request.discipline not in ("all", family["discipline"]):
+        raise ValueError("Unknown family for this discipline")
+    with _STORE.lock:
+        if request.family_id in request.active_unscored_families:
+            raise DebriefLocked()
+        battery = _STORE.battery(request.battery_id) if request.battery_id else None
+        _check_family_lock(request.family_id, owner, battery)
+    result = coach_agent.career_artifact(request, family, client_factory())
+    with _STORE.lock:
+        _check_family_lock(request.family_id, owner, battery)
+        session = _STORE.coach_sessions.get(owner)
+        if session is None:
+            raise DebriefLocked("Refresh your practice session and try again")
+        session.debrief_families.add(request.family_id)
+    return result
+
+
 def agent_debrief(request: DebriefRequest, owner: str | None, client_factory):
     eng = engine()
     edge = eng.edges.get(request.family_id)
@@ -800,11 +842,7 @@ def agent_debrief(request: DebriefRequest, owner: str | None, client_factory):
         session = _STORE.coach_sessions.get(owner)
         if request.cued_practice and not session and not (battery and request.scored_case_handle):
             raise DebriefLocked("Establish your coach session at /api/agent/status and use its session cookie")
-        for b in _STORE.batteries.values():
-            if b is not battery and not (owner and b.coach_owner == owner and b.coach_active):
-                continue
-            if any(p not in b.scored and eng.pairs[p]["skill_family"] == edge.edge_id for p in b.pair_ids):
-                raise DebriefLocked()
+        _check_family_lock(edge.edge_id, owner, battery)
         scored_pair = None
         if request.scored_case_handle:
             if battery:

@@ -1,6 +1,68 @@
 /* Course2Skill web client. Light values are the default. The dark values are declared
    twice on purpose: once for the operating-system setting and once for the explicit
    theme toggle (data-theme on <html>), which wins in both directions. */
+.career-showcase, .career-studio {
+  margin: 0 0 2rem;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+}
+.career-showcase {
+  padding: clamp(1.3rem, 3.5vw, 3rem);
+  background: radial-gradient(ellipse at top right, #225752 0, transparent 55%), #112d36;
+  color: #effcf8;
+}
+.career-heading, .paper-toolbar, .career-route { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.career-heading h2, .studio-controls h2 { font: 600 clamp(1.65rem, 3vw, 2.8rem)/1.12 Georgia, serif; letter-spacing: -.025em; margin: .35rem 0; }
+.career-heading p, .career-showcase h3 { color: inherit; }
+.studio-kicker, .catalog-count, .paper-format { font: 600 .78rem/1.4 var(--mono); }
+.studio-kicker { letter-spacing: .075em; text-transform: uppercase; margin: 0; }
+.career-heading .studio-kicker, .catalog-count { color: #aee8d2; }
+.major-strip { display: flex; flex-wrap: wrap; gap: .45rem; margin: 1.5rem 0; }
+.major-chip { padding: .55rem .9rem; border: 1px solid #75928d; border-radius: 2rem; background: transparent; color: #f2fff9; font: inherit; cursor: pointer; }
+.major-chip:hover, .major-chip[aria-pressed="true"] { background: #bcf5d8; color: #132f31; border-color: #bcf5d8; }
+.career-route { border-top: 1px solid #47605f; padding-top: 1rem; }
+.career-route label, .studio-controls label { display: grid; gap: .4rem; font-weight: 600; }
+.career-route select, .studio-controls select { max-width: 100%; width: 100%; }
+.course-labels { display: flex; flex-wrap: wrap; gap: .8rem; color: #cae0da; font-size: .83rem; }
+.studio-lookup { max-width: 42rem; margin-bottom: 1rem; }
+.studio-lookup > div { display: flex; gap: .5rem; margin-top: .3rem; }
+.studio-lookup input { flex: 1; min-width: 0; }
+#studio-course-results { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .45rem; }
+.failure-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.4rem; margin: 1.5rem 0; }
+.failure-pair > div { padding-left: 1rem; border-left: 3px solid #94b3b8; }
+.failure-pair > div + div { border-color: #8ae3b3; }
+.failure-pair h3 { font-size: .85rem; color: #bbd5cc; margin: 0 0 .45rem; }
+.failure-pair p { margin: 0; line-height: 1.55; }
+.career-showcase .btn.primary { background: #bcf5d8; color: #132f31; border-color: transparent; }
+#career-catalog-status:empty { display: none; }
+.career-studio { display: grid; grid-template-columns: minmax(15rem, .8fr) minmax(0,1.5fr); background: var(--surface); }
+.studio-controls, .artifact-paper { padding: clamp(1.1rem,2.6vw,2.25rem); min-width: 0; }
+.studio-controls { display: grid; align-content: start; gap: 1rem; background: var(--surface-2); border-right: 1px solid var(--border); }
+.studio-controls h2 { font-size: 2rem; }
+.studio-controls small { font-weight: normal; color: var(--text-2); }
+.artifact-plan { padding: 0; margin: 0; list-style: none; font-size: .85rem; }
+.artifact-plan li { display: flex; align-items: baseline; gap: .55rem; margin: .45rem 0; color: var(--text-2); }
+.artifact-plan .done span { color: var(--good); }
+.artifact-paper { display: flex; flex-direction: column; }
+.paper-toolbar { border-bottom: 1px solid var(--border); padding-bottom: .8rem; }
+.paper-format { color: var(--text-2); }
+.paper-body { flex: 1; max-height: 44rem; overflow-y: auto; overflow-wrap: anywhere; }
+.paper-body > h3, .paper-placeholder h3 { font: 600 1.8rem/1.2 Georgia, serif; }
+.paper-body > h4 { font-size: 1.05rem; margin: 1.35rem 0 .4rem; }
+.paper-body p, .paper-body li { line-height: 1.6; }
+.paper-placeholder { max-width: 30rem; margin: 3.5rem auto; text-align: center; color: var(--text-2); }
+.paper-placeholder h3 { color: var(--text); }
+.paper-fold { display: inline-grid; place-items: center; width: 3rem; height: 3.8rem; border: 1px solid var(--border-strong); border-radius: 4px 14px 4px 4px; font-size: 1.4rem; background: var(--surface-2); }
+.paper-actions { border-top: 1px solid var(--border); padding-top: 1rem; }
+.studio-controls [hidden] { display: none; }
+@media (max-width: 760px) {
+  .career-studio, .failure-pair { grid-template-columns: 1fr; }
+  .studio-controls { border: 0; border-bottom: 1px solid var(--border); }
+  .career-route label { width: 100%; min-width: 0; }
+  .paper-body { max-height: none; }
+}
 :root {
   color-scheme: light;
   --page: #f5f7fa;

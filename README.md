@@ -1,8 +1,46 @@
 # Course2Skill
 
 > **Stage 3 of the 3-Repo Open-Source Suite (`TransferFit` → `SyllabusGuard` → `Course2Skill`)**  
-> Classroom-to-Industry Far-Transfer Graph, Assumption-Delta Drills & Technical Communication Lab for US STEM/DS Undergraduates (with Pluggable International Recruiting Overlays).  
+> Explore how a college course changes on the job, then turn that gap into interview practice or a project draft. Built for students preparing for roles in China, the US and global teams.
 > [中文文档 (README.zh-CN.md)](./README.zh-CN.md) · [Contributing](./CONTRIBUTING.md) · [Roadmap](./ROADMAP.md) · [MIT License](./LICENSE)
+
+## 5-Major Coverage · Live Career Artifacts · 1-Click Deploy · Install as Downstream Agent Skill / MCP
+
+Pick a course in **Career studio**, inspect the assumption that fails in production, and open the artifact workspace. Generate an interview prep card, an editable resume STAR draft, or a seven-day plan. Copy the Markdown or download it for rehearsal. English and 中文 work offline. A configured LLM can tailor the outline and select evidence from your own short project summary.
+
+| Discipline | Example classroom → workplace path |
+| --- | --- |
+| DS / Math | Hypothesis testing → interpreting an experiment stopped early |
+| CS / Software | Data structures → tail latency under contention. Databases → stale replica reads |
+| Economics / Finance | Econometrics → policy endogeneity. Black–Scholes → execution slippage |
+| ECE / Engineering | Feedback control → sensor drift and actuator saturation |
+| Bio / Health | Biostatistics → confounding and missing follow-up |
+
+The catalog has twelve practice families. The matched diagnostic battery and synthetic benchmark cover the six APPM/DS families. Query `GET /api/graph/multi-major?discipline=cs_swe`, or post `{"label":"计量经济学","discipline":"all"}` to `/api/graph/map-course`. Read `transfer_families` for career paths. Omitting the discipline preserves existing diagnostic matches for courses with a public crosswalk.
+
+### Deploy
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy)
+
+[Deploy a GitHub repository on Railway](https://railway.com/new/github)
+
+On Render, select this repository if the button opens the repository picker. On Railway, choose **Deploy from GitHub repo** and generate a public domain after the health check passes. Both use the included Dockerfile and `/api/health`. Keep one worker and one replica because diagnostic sessions are in process memory.
+
+```sh
+docker build -t course2skill .
+docker run --rm -p 8000:8000 course2skill
+```
+
+Open `http://localhost:8000`. For live generation, choose a provider in **AI Coach Settings**, or copy [.env.example](.env.example) to `.env` and add `--env-file .env` before the image name. Use a provider model ID available to your account.
+
+### Install the skill or MCP server
+
+Install the checkout with `python -m pip install .`, then copy [course2skill-career-bridge](skills/course2skill-career-bridge/) into your agent's skills directory. For Claude Desktop, Cursor, Claude Code or Antigravity, merge [mcp.json](skills/course2skill-career-bridge/mcp.json) into the client's MCP settings and point its command at the installed Python interpreter. The career profile runs `python -m course2skill.mcp_server --career`. It adds artifact generation and interactive stakeholder turns to the original tool set.
+
+```sh
+course2skill map-course "Control Systems" --discipline ece_eng
+course2skill artifact ece_control_to_sensor_drift interview_prep --target-market us
+```
 
 ## Research Question
 

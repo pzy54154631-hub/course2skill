@@ -1,8 +1,46 @@
 # Course2Skill（课堂到工业界远迁移图谱与实战沟通实验台）
 
 > **「1 Org · 3 仓」开源套件第三阶段（`TransferFit` → `SyllabusGuard` → `Course2Skill`）**  
-> 面向全体美本 STEM / 数据科学本科生的课堂→工业界远迁移图谱、假设破坏（Assumption-Delta）诊断演练与技术沟通实验台（内置可插拔国际生求职 Overlay）。  
+> 从一门课出发，了解岗位中的真实失效模式，并生成可带走的备考卡、简历草稿和练习计划。适用于国内校招、美国求职及跨国团队面试。
 > [English README](./README.md) · [贡献指南](./CONTRIBUTING.md) · [路线图](./ROADMAP.md) · [MIT 协议](./LICENSE)
+
+## 五大学科覆盖 · 在线职业交付稿 · 一键部署 · 安装为下游 Agent Skill / MCP
+
+在「职业工作室」按专业选择课程，查看课堂假设在生产环境中如何失效。进入双栏工作区，可生成面试深挖备考卡、简历 STAR 升级稿或七天补缺计划，一键复制或下载 Markdown。中文与英文均支持离线生成。接入模型后，助手可根据目标市场与项目摘要选择追问、实战任务及验证重点。简历中未提供的数字保留为 `[your metric]`。
+
+| 学科 | 从课堂到岗位 |
+| --- | --- |
+| DS / 数学 | 假设检验 → 判断提前停止的线上实验能否解读 |
+| CS / 软件工程 | 数据结构 → 并发尾延迟；数据库 → 热点分片与从库延迟 |
+| 经济 / 量化金融 | 计量经济学 → 政策内生性；金融工程 → 流动性与执行滑点 |
+| ECE / 工程 | 自动控制原理 → 传感器漂移与执行器饱和 |
+| 生物 / 医疗分析 | 生物统计 → 临床队列混杂与失访偏倚 |
+
+职业图谱包含十二条路径，原有六组 APPM/DS 配对题用于诊断和基准评估。调用 `GET /api/graph/multi-major?discipline=cs_swe` 可以筛选专业。向 `/api/graph/map-course` 提交 `{"label":"计量经济学","discipline":"all"}`，读取 `transfer_families` 获取匹配路径。
+
+### 部署
+
+[![部署到 Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy)
+
+[在 Railway 上选择 GitHub 仓库进行部署](https://railway.com/new/github)
+
+如果 Render 提示选择仓库，请选择本项目。Railway 中选择 **Deploy from GitHub repo**，健康检查通过后生成域名。两者均使用项目自带的 Dockerfile，并检查 `/api/health`。诊断状态保存在进程内，请使用单工作进程和单副本。
+
+```sh
+docker build -t course2skill .
+docker run --rm -p 8000:8000 course2skill
+```
+
+打开 `http://localhost:8000`。如需在线模式，在网页的模型设置中选择服务商，或复制 [.env.example](.env.example) 为 `.env`，在镜像名前加上 `--env-file .env`。模型名称应使用账号可用的 ID。
+
+### 安装下游技能
+
+在仓库中运行 `python -m pip install .`，将 [course2skill-career-bridge](skills/course2skill-career-bridge/) 复制到客户端的技能目录。Claude Desktop、Cursor、Claude Code 与 Antigravity 可将 [mcp.json](skills/course2skill-career-bridge/mcp.json) 的服务项合并到 MCP 配置，将启动命令指向已安装本项目的 Python。职业工作模式使用 `python -m course2skill.mcp_server --career`，支持课程映射、交付稿与多轮利益相关方面试。
+
+```sh
+course2skill map-course "自动控制原理" --discipline ece_eng
+course2skill artifact ece_control_to_sensor_drift study_plan_7day --ui-language zh-CN --target-market cn
+```
 
 ## 核心研究问题
 

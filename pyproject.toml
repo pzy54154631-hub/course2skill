@@ -31,6 +31,7 @@ include = ["course2skill*"]
 "share/course2skill/community/concept_registry" = ["community/concept_registry/*.json"]
 "share/course2skill/eval/datasets" = ["eval/datasets/transfer_diagnostic_pairs.json"]
 "share/course2skill/web" = ["web/*"]
+"share/course2skill/skills/course2skill-career-bridge" = ["skills/course2skill-career-bridge/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

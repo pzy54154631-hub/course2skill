@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": "1.0.0"
+    },
+    "canonical_practice": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/companion"
+      }
+    },
+    "skill_families": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/family"
+      },
+      "minItems": 1
+    }
+  },
+  "required": [
+    "schema_version",
+    "canonical_practice",
+    "skill_families"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "localized": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "type": "string",
+          "minLength": 1
+        },
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "en",
+        "zh"
+      ],
+      "additionalProperties": false
+    },
+    "task": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://"
+        },
+        "exercise": {
+          "$ref": "#/$defs/localized"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "exercise"
+      ],
+      "additionalProperties": false
+    },
+    "companion": {
+      "type": "object",
+      "properties": {
+        "resume_measure": {"$ref": "#/$defs/localized"},
+        "title": {
+          "$ref": "#/$defs/localized"
+        },
+        "delta_zh": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "textbook_assumption": {
+                "type": "string",
+                "minLength": 1
+              },
+              "production_violation": {
+                "type": "string",
+                "minLength": 1
+              },
+              "detection_method": {
+                "type": "string",
+                "minLength": 1
+              },
+              "consequence": {
+                "type": "string",
+                "minLength": 1
+              },
+              "justified_response": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "textbook_assumption",
+              "production_violation",
+              "detection_method",
+              "consequence",
+              "justified_response"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "gaps_zh": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "interview_prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/localized"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "task_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "title",
+        "delta_zh",
+        "resume_measure",
+        "gaps_zh",
+        "interview_prompts",
+        "task_ids"
+      ],
+      "additionalProperties": false
+    },
+    "family": {
+      "type": "object",
+      "properties": {
+        "resume_measure": {"$ref": "#/$defs/localized"},
+        "family_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "interview_frameworks": {"type": "array", "items": {"$ref": "#/$defs/localized"}, "minItems": 3, "maxItems": 3},
+        "discipline": {
+          "enum": [
+            "cs_swe",
+            "econ_fin",
+            "ece_eng",
+            "bio_health"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/localized"
+        },
+        "courses": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "target_roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "assumption_delta": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "textbook_assumption": {
+                "$ref": "#/$defs/localized"
+              },
+              "production_violation": {
+                "$ref": "#/$defs/localized"
+              },
+              "detection_method": {
+                "$ref": "#/$defs/localized"
+              },
+              "consequence": {
+                "$ref": "#/$defs/localized"
+              },
+              "justified_response": {
+                "$ref": "#/$defs/localized"
+              }
+            },
+            "required": [
+              "textbook_assumption",
+              "production_violation",
+              "detection_method",
+              "consequence",
+              "justified_response"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "external_skill_gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/localized"
+          },
+          "minItems": 1
+        },
+        "interview_prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/localized"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "practice_tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/task"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "family_id",
+        "resume_measure",
+        "interview_frameworks",
+        "discipline",
+        "title",
+        "courses",
+        "target_roles",
+        "assumption_delta",
+        "external_skill_gaps",
+        "interview_prompts",
+        "practice_tasks"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

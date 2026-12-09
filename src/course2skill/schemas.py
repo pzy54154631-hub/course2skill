@@ -45,6 +45,20 @@ class PracticeTurn(StrictModel):
     content: PracticeText
 
 
+Discipline = Literal["all", "ds_math", "cs_swe", "econ_fin", "ece_eng", "bio_health"]
+
+
+class ArtifactRequest(StrictModel):
+    family_id: Text = Field(max_length=100)
+    discipline: Discipline = "all"
+    artifact_type: Literal["interview_prep", "resume_star", "study_plan_7day"]
+    target_market: Literal["cn", "us", "global"] = "global"
+    user_project_notes: PracticeText | None = None
+    battery_id: Text | None = None
+    active_unscored_families: list[Text] = Field(default_factory=list, max_length=256)
+    ui_language: Literal["zh-CN", "en-US"] = "en-US"
+
+
 class DebriefRequest(StrictModel):
     family_id: Text
     user_diagnosis: PracticeText

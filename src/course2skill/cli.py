@@ -8,6 +8,8 @@ import click
 import typer
 
 from . import services
+from .llm_client import LLMClient, ProviderError
+from .schemas import ArtifactRequest
 from .schemas import RUBRIC_DIMENSIONS
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
@@ -32,9 +34,28 @@ def _fail(exc: Exception):
 
 
 @app.command("map-course")
-def map_course(label: str = typer.Argument(..., help="Course code, coarse topic, or concept ID.")):
+def map_course(label: str = typer.Argument(..., help="Course code, coarse topic, or concept ID."),
+               discipline: str | None = typer.Option(None, help="Career discipline, or all.")):
     """Map a course to industry skills, assumption deltas, and external prerequisites."""
-    _emit(services.map_course(label))
+    try:
+        query = services.CourseQuery(label=label, discipline=discipline)
+        _emit(services.map_course(query.label, query.discipline))
+    except ValueError as exc:
+        _fail(exc)
+
+
+@app.command()
+def artifact(family_id: str, artifact_type: str, target_market: str = "global",
+             ui_language: str = "en-US", project_notes: str | None = None):
+    """Write a career artifact to stdout as Markdown."""
+    try:
+        request = ArtifactRequest(family_id=family_id, artifact_type=artifact_type,
+                                  target_market=target_market, ui_language=ui_language,
+                                  user_project_notes=project_notes)
+        owner = services.establish_coach_session(None)
+        typer.echo(services.agent_artifact(request, owner, LLMClient.configured)["markdown"], nl=False)
+    except (ValueError, ProviderError):
+        _fail("Check the artifact options, practice notes and provider settings")
 
 
 @app.command()

@@ -953,8 +953,60 @@ async function main() {
     await checkCoachAgents();
     checkInterfaceLocale();
     await checkClassroomBridge();
+    await checkArtifactWorkspace();
   }
   return out;
+}
+
+async function checkArtifactWorkspace() {
+  const tab = createTab(createShared());
+  const {el, run, server} = tab;
+  const catalog = JSON.parse(fs.readFileSync(require('path').join(__dirname,
+    '../community/transfer_graph/multi_major_skills.json'), 'utf8'));
+  el('artifact-type').value = 'interview_prep';
+  el('artifact-market').value = 'global';
+  server.routes['/api/graph/multi-major'] = () => ({data: catalog});
+  const markdown = '# 备考卡\n\n## 验证\n按采样率比较恢复曲线。\n';
+  server.routes['/api/agent/artifact'] = body => {
+    assert.equal(body.discipline, 'ece_eng');
+    assert.equal(body.ui_language, 'zh-CN');
+    return {data: {...body, markdown, agent_plan: ['识别', '追踪', '匹配', '生成'], mode: 'offline_contextual'}};
+  };
+  tab.load();
+  await tick();
+  buttons(el('major-strip'), 'ECE')[0].click();
+  run("setUiLanguage('zh-CN')");
+  assert.match(el('career-showcase-detail').textContent, /欠采样/);
+  el('career-open').click();
+  el('artifact-generate').click();
+  await tick();
+  assert.match(el('artifact-output').textContent, /恢复曲线/);
+  assert.equal(el('artifact-plan').children.length, 4);
+  assert.equal(el('artifact-download').disabled, false);
+  el('artifact-copy').click();
+  await tick();
+  assert.equal(tab.clipboard.at(-1), markdown);
+  let downloaded;
+  let contents;
+  tab.context.Blob = Blob;
+  tab.context.URL = {createObjectURL: blob => { contents = blob; return 'blob:fixture'; }, revokeObjectURL() {}};
+  const create = tab.context.document.createElement;
+  tab.context.document.createElement = tag => {
+    const node = create(tag);
+    if (tag === 'a') {
+      node.click = () => { downloaded = node.getAttribute('download'); };
+      node.remove = () => {};
+    }
+    return node;
+  };
+  el('artifact-download').click();
+  assert.equal(downloaded, 'ece_control_to_sensor_drift-interview_prep.md');
+  assert.equal(await contents.text(), markdown);
+  server.routes['/api/agent/artifact'] = () => ({status: 409, data: {detail: 'locked'}});
+  el('artifact-generate').click();
+  await tick();
+  assert.match(el('artifact-status').textContent, /诊断评分/);
+  assert.equal(el('artifact-copy').disabled, true);
 }
 
 main().then((out) => { process.stdout.write(JSON.stringify(out)); })

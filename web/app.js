@@ -910,6 +910,11 @@ async function searchCourses(event) {
   if (!label) return resetSearch();
   await guarded(async () => {
     const result = await api(`/api/graph/map-course?label=${encodeURIComponent(label)}`);
+    const careerHit = result.transfer_families?.find(f => f.discipline !== 'ds_math');
+    if (careerHit) {
+      selectCareer(careerHit.family_id);
+      $('career-head').scrollIntoView({block: 'start'});
+    }
     state.visible = new Set(result.matches.map((match) => match.edge_id));
     state.quick = null;
     $('search-status').textContent = result.matches.length
@@ -2112,6 +2117,7 @@ function setUiLanguage(language) {
   $('ui-language').value = language;
   document.documentElement.setAttribute('lang', language);
   if (typeof applyInterfaceLocale === 'function') applyInterfaceLocale(language);
+  if (studio.family) selectCareer(studio.family.family_id);
   renderPickers();
   renderLibrary();
   renderDomestic();
@@ -2435,6 +2441,184 @@ async function sendInterview() {
   if (current()) $('role-send').disabled = false;
 }
 
+const MAJORS = {
+  ds_math: ['DS / Math', 'DS / 数学'], cs_swe: ['CS / Software', 'CS / 软件工程'],
+  econ_fin: ['Economics / Finance', '经济 / 量化金融'], ece_eng: ['ECE / Engineering', 'ECE / 工程'],
+  bio_health: ['Bio / Health', '生物 / 医疗分析'],
+};
+const PLAN = ['Identify course assumptions', 'Trace production failure modes', 'Match open-source practice tasks', 'Generate the deliverable'];
+const studio = {families: [], family: null, result: null, revision: 0};
+const studioText = (en, zh) => state.uiLanguage === 'zh-CN' ? zh : en;
+
+function displayPlan(steps, done) {
+  mount($('artifact-plan'), steps.map(step => h('li', {class: done ? 'done' : ''},
+    h('span', {'aria-hidden': true}, done ? '✓' : '○'), step)));
+}
+
+function resetArtifact() {
+  studio.revision++;
+  studio.result = null;
+  $('artifact-copy').disabled = $('artifact-download').disabled = true;
+  $('artifact-generate').disabled = !studio.family;
+  $('artifact-notes-wrap').hidden = $('artifact-type').value !== 'resume_star';
+  $('artifact-status').textContent = '';
+  const preview = {
+    resume_star: ['Project note → evidence → editable resume bullet', '项目摘要 → 验证证据 → 可编辑简历草稿'],
+    study_plan_7day: ['Daily tasks, practice resources and mock-interview checkpoints', '每日任务、实战资源与模拟面试'],
+    interview_prep: ['Production pitfall, three follow-ups and two practice tasks', '生产失效模式、三个追问与两项实战任务'],
+  };
+  mount($('artifact-output'), h('div', {class: 'paper-placeholder'},
+    h('span', {class: 'paper-fold', 'aria-hidden': true}, '↗'),
+    h('h3', null, localText(studio.family.title)), h('p', null, studioText(...preview[$('artifact-type').value]))));
+  displayPlan(PLAN, false);
+}
+
+function selectCareer(id) {
+  const f = studio.families.find(row => row.family_id === id);
+  if (!f) return;
+  studio.family = f;
+  const options = rows => rows.map(r => h('option', {value: r.family_id}, localText(r.title)));
+  mount($('career-family'), options(studio.families.filter(r => r.discipline === f.discipline)));
+  mount($('artifact-family'), options(studio.families));
+  $('career-family').value = $('artifact-family').value = id;
+  mount($('major-strip'), Object.entries(MAJORS).map(([key, labels]) =>
+    h('button', {type: 'button', class: 'major-chip', 'aria-pressed': String(key === f.discipline),
+      onclick: () => selectCareer(studio.families.find(r => r.discipline === key).family_id)}, studioText(...labels))));
+  const courses = f.courses.filter(s => /[\u3400-\u9fff]/.test(s) === (state.uiLanguage === 'zh-CN'));
+  mount($('career-courses'), courses.slice(0, 3).map(s => h('span', null, s)));
+  const detail = $('career-showcase-detail');
+  const card = (title, field) => h('div', null, h('h3', null, title), h('p', null, localText(f.assumption_delta[0][field])));
+  const reveal = () => {
+    if (f.discipline === 'ds_math') recordExposure('cards', id);
+    mount(detail, card('Classroom assumption', 'textbook_assumption'), card('On the job', 'production_violation'));
+  };
+  if (f.discipline === 'ds_math') {
+    mount(detail, h('button', {class: 'btn', onclick: reveal}, 'Reveal assumption card (cued practice)'));
+  } else reveal();
+  $('career-open').disabled = false;
+  $('career-count').textContent = studioText('12 pathways · 5 disciplines', '12 条路径 · 5 个学科');
+  resetArtifact();
+}
+
+function displayMarkdown(markdown, tasks) {
+  const urls = new Set(tasks.map(t => t.url));
+  const inline = line => line.split(/(\[[^\]\n]+\]\(https:\/\/[^)\s]+\)|\*\*[^*\n]+\*\*)/g).map(part => {
+    const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (link && urls.has(link[2])) return h('a', {href: link[2], target: '_blank', rel: 'noopener noreferrer'}, link[1]);
+    if (/^\*\*[^*]+\*\*$/.test(part)) return h('strong', null, part.slice(2, -2));
+    return part;
+  });
+  const blocks = [];
+  let list;
+  for (const line of markdown.split('\n')) {
+    if (line.startsWith('- ')) {
+      if (!list) { list = h('ul'); blocks.push(list); }
+      list.append(h('li', null, inline(line.slice(2))));
+      continue;
+    }
+    list = null;
+    if (!line.trim()) continue;
+    const heading = line.match(/^(#{1,3}) (.+)$/);
+    if (heading) blocks.push(h('h' + (heading[1].length + 2), null, inline(heading[2])));
+    else if (line.startsWith('> ')) blocks.push(h('blockquote', null, line.slice(2)));
+    else blocks.push(h('p', null, inline(line)));
+  }
+  mount($('artifact-output'), blocks);
+}
+
+async function generateArtifact() {
+  resetArtifact();
+  const revision = studio.revision;
+  const f = studio.family;
+  $('artifact-generate').disabled = true;
+  $('artifact-status').textContent = studioText('Preparing your deliverable…', '正在生成交付稿…');
+  const kind = $('artifact-type').value;
+  const req = {family_id: f.family_id, discipline: f.discipline, artifact_type: kind,
+    target_market: $('artifact-market').value, ui_language: state.uiLanguage};
+  if (kind === 'resume_star' && $('artifact-notes').value.trim()) req.user_project_notes = $('artifact-notes').value.trim();
+  try {
+    const result = await api('/api/agent/artifact', req, providerHeaders());
+    if (revision !== studio.revision) return;
+    studio.result = result;
+    if (f.discipline === 'ds_math') recordExposure('cards', f.family_id);
+    displayPlan(result.agent_plan, true);
+    displayMarkdown(result.markdown, f.practice_tasks);
+    $('artifact-copy').disabled = $('artifact-download').disabled = false;
+    $('artifact-status').textContent = result.mode === 'live_llm'
+      ? studioText('Generated with ', '生成模型：') + result.model : studioText('Generated offline', '已离线生成');
+  } catch (error) {
+    if (revision === studio.revision) $('artifact-status').textContent = error.status === 409
+      ? studioText('Finish scoring this family before generating its artifact.', '请先完成该路径的诊断评分，再生成交付稿。') : error.message;
+  } finally {
+    if (revision === studio.revision) $('artifact-generate').disabled = false;
+  }
+}
+
+async function initStudio() {
+  try {
+    studio.families = (await api('/api/graph/multi-major')).skill_families;
+    selectCareer(studio.families.find(f => f.discipline === 'cs_swe').family_id);
+  } catch (error) {
+    $('career-catalog-status').textContent = 'Career catalog unavailable. Reload to try again.';
+    return;
+  }
+  for (const id of ['career-family', 'artifact-family']) $(id).addEventListener('change', e => selectCareer(e.target.value));
+  let lookupRevision = 0;
+  $('studio-course-search').addEventListener('submit', async event => {
+    event.preventDefault();
+    const label = $('studio-course-label').value.trim();
+    if (!label) return;
+    const revision = ++lookupRevision;
+    const output = $('studio-course-results');
+    try {
+      const result = await api('/api/graph/map-course', {label, discipline: 'all'});
+      if (revision !== lookupRevision) return;
+      const hits = result.transfer_families;
+      if (!hits.length) {
+        output.textContent = studioText('No mapped path for this course.', '这门课暂无匹配路径。');
+        return;
+      }
+      selectCareer(hits[0].family_id);
+      mount(output, hits.map(f => h('button', {type: 'button', class: 'major-chip',
+        onclick: () => selectCareer(f.family_id)}, localText(f.title))));
+    } catch (error) {
+      if (revision === lookupRevision) output.textContent = error.message;
+    }
+  });
+  $('studio-course-label').addEventListener('input', () => {
+    lookupRevision++;
+    $('studio-course-results').replaceChildren();
+  });
+  for (const id of ['artifact-type', 'artifact-market']) $(id).addEventListener('change', resetArtifact);
+  $('artifact-notes').addEventListener('input', resetArtifact);
+  $('career-open').addEventListener('click', () => { go('practice'); $('artifact-family').focus(); });
+  $('artifact-rehearse').addEventListener('click', () => {
+    $('roleplay-title').scrollIntoView({block: 'start'});
+    $('role-scenario').focus({preventScroll: true});
+  });
+  $('artifact-generate').addEventListener('click', generateArtifact);
+  $('artifact-copy').addEventListener('click', async () => {
+    const markdown = studio.result?.markdown;
+    if (!markdown) return;
+    if (await copyText(markdown)) $('artifact-status').textContent = studioText('Markdown copied.', '已复制 Markdown。');
+    else {
+      const field = h('textarea', {readonly: true, rows: 4, value: markdown, 'aria-label': 'Markdown'});
+      mount($('artifact-status'), studioText('Select and copy the Markdown.', '请选择并复制 Markdown。'), field);
+      field.select();
+    }
+  });
+  $('artifact-download').addEventListener('click', () => {
+    const r = studio.result;
+    if (!r) return;
+    const url = URL.createObjectURL(new Blob([r.markdown], {type: 'text/markdown;charset=utf-8'}));
+    const link = h('a', {href: url, download: r.family_id + '-' + r.artifact_type + '.md'});
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+}
+
 function initAgent() {
   agentStatus();
   // Unloading discards the tab-local diagnostic answers. Release that tab's lock
@@ -2528,6 +2712,7 @@ async function init() {
     resetDrill();
     renderEvsiForm();
     renderCoach();
+    await initStudio();
   });
 }
 

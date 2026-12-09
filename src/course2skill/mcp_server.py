@@ -13,6 +13,9 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from . import __version__, services
+from .coach_agent import roleplay_turn
+from .llm_client import LLMClient
+from .schemas import ArtifactRequest, RoleplayRequest
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = (
@@ -61,7 +64,7 @@ TOOLS: dict[str, Tool] = {
     "map_course_to_skills": _modeled(
         "Map a course code, coarse topic, or concept ID to industry skills, role relevance, and "
         "external prerequisites. Employment readiness is never estimated.",
-        services.CourseQuery, lambda q: services.map_course(q.label)),
+        services.CourseQuery, lambda q: services.map_course(q.label, q.discipline)),
     "run_far_transfer_probe": _modeled(
         "Administer uncued Far-transfer cases before their Near items through a server-owned "
         "battery. Call with no battery_id to freeze the cases, weights, and order and get the "
@@ -96,6 +99,21 @@ def _result(request_id, result: dict) -> dict:
     return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
 
+def career_tools():
+    """One stdio process owns one practice session, including its diagnostic lock."""
+    owner = services.establish_coach_session(None)
+    return {**TOOLS,
+            "run_far_transfer_probe": TOOLS["run_far_transfer_probe"]._replace(
+                call=lambda args: services.far_transfer_probe(services.FarProbeRequest.model_validate(args), owner)),
+            "generate_career_artifact": _modeled(
+                "Generate interview preparation, a resume STAR draft, or a seven-day plan as Markdown.",
+                ArtifactRequest, lambda req: services.agent_artifact(req, owner, LLMClient.configured)),
+            "stakeholder_mock_interview": _modeled(
+                "Rehearse a stakeholder interview. Send the public scenario, persona, new response and prior turns.",
+                RoleplayRequest, lambda req: roleplay_turn(req, LLMClient.configured(),
+                    lambda: services.has_uncommitted_far(owner), lambda: services.reserve_live_roleplay(owner)))}
+
+
 def _error(request_id, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": code, "message": message}}
 
@@ -105,8 +123,8 @@ def _tool_result(payload: dict, *, failed: bool = False) -> dict:
             "structuredContent": payload, "isError": failed}
 
 
-def _call_tool(request_id, params: dict) -> dict:
-    tool = TOOLS.get(params.get("name"))
+def _call_tool(request_id, params: dict, catalog) -> dict:
+    tool = catalog.get(params.get("name"))
     arguments = params.get("arguments", {})
     if tool is None:
         return _error(request_id, INVALID_PARAMS, "Unknown tool")
@@ -126,7 +144,7 @@ def _call_tool(request_id, params: dict) -> dict:
     return _result(request_id, _tool_result(failure, failed=True))
 
 
-def handle(message) -> dict | None:
+def handle(message, catalog=TOOLS) -> dict | None:
     """Answer one decoded message. Notifications and client responses yield no reply."""
     if not isinstance(message, dict):
         return _error(None, INVALID_REQUEST, "Invalid Request")
@@ -154,16 +172,16 @@ def handle(message) -> dict | None:
     if method == "tools/list":
         return _result(request_id, {"tools": [
             {"name": name, "description": tool.description, "inputSchema": tool.input_schema}
-            for name, tool in TOOLS.items()]})
+            for name, tool in catalog.items()]})
     if method == "tools/call":
         try:
-            return _call_tool(request_id, params)
+            return _call_tool(request_id, params, catalog)
         except Exception:  # Keep the session alive. Details stay out of the protocol stream.
             return _error(request_id, INTERNAL_ERROR, "Internal error")
     return _error(request_id, METHOD_NOT_FOUND, f"Method not found: {method}")
 
 
-def serve(stdin=None, stdout=None) -> None:
+def serve(stdin=None, stdout=None, catalog=TOOLS) -> None:
     stdin = stdin or sys.stdin.buffer
     stdout = stdout or sys.stdout.buffer
     for raw in stdin:
@@ -175,14 +193,14 @@ def serve(stdin=None, stdout=None) -> None:
         except ValueError:
             response = _error(None, PARSE_ERROR, "Parse error")
         else:
-            response = handle(message)
+            response = handle(message, catalog)
         if response is not None:
             stdout.write(json.dumps(response, separators=(",", ":")).encode("utf-8") + b"\n")
             stdout.flush()
 
 
 def main() -> None:
-    serve()
+    serve(catalog=career_tools() if "--career" in sys.argv[1:] else TOOLS)
 
 
 if __name__ == "__main__":
