@@ -12,23 +12,24 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from functools import lru_cache
 from typing import Literal
 
 from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import Field, StrictBool, ValidationError, model_validator
 
-from . import career_graph, coach_agent
+from . import career_graph, coach_agent, slide_deck
+from .career_graph import engine
 from .comm_coach import AUTHORIZATION_NOTICE, CORE, coach, load_overlay
 from .drill_engine import OBSERVATIONS, DrillSession
 from .evsi import STATES, Action, Probe, ProbeDesign, select_probe
-from .graph_engine import DATA_ROOT, GraphEngine, read_json
+from .graph_engine import DATA_ROOT, read_json
 from .llm_client import ProviderError
 from .schemas import (
     Context, DiagnosticBatteryOrder, PublicConceptHandoff, RandomizedAssignment, StrictModel, Text,
-    TransferResponseEvent, DebriefRequest, ArtifactRequest, Discipline,
+    TransferResponseEvent, DebriefRequest, ArtifactRequest, Discipline, SlideDeckRequest, SlideDeckRefineRequest,
 )
 from .transfer_models import PFA, battery_schedule, observed_battery_gap
+from .workflow_memory import WorkflowMemory, export_skill_markdown
 
 OVERLAY_PATH = DATA_ROOT / "community/overlays/intl_us_recruiting.json"
 HANDOFF_SCHEMA = read_json(DATA_ROOT / "schemas/public_concept_handoff.schema.json")
@@ -51,11 +52,6 @@ BATTERY_CAPACITY = 2048
 ROSTER_CAPACITY = 256
 CASE_CAPACITY = 65536
 CASE_HANDLE = re.compile(r"case_[0-9a-f]{12}")
-
-
-@lru_cache(maxsize=1)
-def engine() -> GraphEngine:
-    return GraphEngine()
 
 
 # ---------------------------------------------------------------- request contracts
@@ -313,6 +309,7 @@ class _Roster:
 
 @dataclass
 class _CoachSession:
+    workflows: WorkflowMemory = field(default_factory=WorkflowMemory)
     debrief_families: set[str] = field(default_factory=set)
     live_roleplay: bool = False
 
@@ -811,6 +808,82 @@ def _check_family_lock(family_id, owner, battery=None):
             raise DebriefLocked()
 
 
+def workflow_memory(owner):
+    with _STORE.lock:
+        session = _STORE.coach_sessions.get(owner)
+        if session is None:
+            raise DebriefLocked("Refresh your practice session and try again")
+        return session.workflows
+
+
+def workflow_skill(owner, workflow_id):
+    row = workflow_memory(owner).get(workflow_id)
+    return {"workflow_id": row.id, "filename": "SKILL.md", "markdown": export_skill_markdown(row)}
+
+
+def _plan(memory, request, discipline, market, kind):
+    candidates = memory.retrieve("", discipline, market, kind, top_k=24)
+    if request.workflow_id:
+        for workflow in candidates:
+            if workflow.id == request.workflow_id:
+                return workflow
+        raise ValueError("Workflow does not match the selected practice context")
+    return candidates[0]
+
+
+def _remember(result, memory, plan, discipline, market, kind, tools):
+    induced = memory.induce_from_execution(discipline, market, kind, tools, used_id=plan.id)
+    # Keep volatile counters in the catalog, so repeating an offline export is deterministic.
+    return {**result, "workflow_used": {"id": plan.id, "name_en": plan.name_en, "name_zh": plan.name_zh,
+                                        "source": plan.source}, "workflow_induced": induced.id}
+
+
+def _has_protected_answer(text, scored_pair=None):
+    prose = " ".join(text.casefold().split())
+    items = (pair["far_item_uncued"] for pair in engine().pairs.values() if pair is not scored_pair)
+    return any(" ".join(anchor.casefold().split()) in prose for item in items
+               for anchor in (item["prompt_en"], *item["rubric"].values()))
+
+
+def _check_slide_lock(owner, battery_id):
+    with _STORE.lock:
+        supplied = _STORE.battery(battery_id) if battery_id else None
+        for battery in _STORE.batteries.values():
+            if (battery is supplied or battery.coach_owner == owner) and battery.coach_active:
+                if len(battery.commitments) < len(battery.schedule):
+                    raise DebriefLocked()
+
+
+def _release_slides(deck, owner, battery_id):
+    result = {"deck": deck, "marp_markdown": slide_deck.render_marp_markdown(deck),
+              "beamer_latex": slide_deck.render_beamer_latex(deck)}
+    with _STORE.lock:
+        _check_slide_lock(owner, battery_id)
+        session = _STORE.coach_sessions.get(owner)
+        if session is None:
+            raise DebriefLocked("Refresh your practice session and try again")
+        session.debrief_families.add(deck["family_id"])
+    return result
+
+
+def agent_slide_deck(request: SlideDeckRequest, owner: str, client_factory):
+    _check_slide_lock(owner, request.battery_id)
+    if request.project_notes and _has_protected_answer(request.project_notes):
+        raise ValueError("Use a fresh project summary for this deck")
+    deck = slide_deck.build_career_slide_deck(**request.model_dump(exclude={"battery_id"}))
+    return _release_slides(deck, owner, request.battery_id)
+
+
+def agent_slide_deck_refine(request: SlideDeckRefineRequest, owner: str, client_factory):
+    _check_slide_lock(owner, request.battery_id)
+    notes = request.deck.get("project_notes")
+    if _has_protected_answer(request.instruction) or (isinstance(notes, str) and _has_protected_answer(notes)):
+        raise ValueError("Use a fresh project summary or slide instruction")
+    deck = slide_deck.refine_career_slide_deck(**request.model_dump(exclude={"battery_id"}),
+                                               client=client_factory())
+    return _release_slides(deck, owner, request.battery_id)
+
+
 def agent_artifact(request: ArtifactRequest, owner: str, client_factory):
     family = career_graph.families(engine()).get(request.family_id)
     if not family or request.discipline not in ("all", family["discipline"]):
@@ -820,14 +893,21 @@ def agent_artifact(request: ArtifactRequest, owner: str, client_factory):
             raise DebriefLocked()
         battery = _STORE.battery(request.battery_id) if request.battery_id else None
         _check_family_lock(request.family_id, owner, battery)
-    result = coach_agent.career_artifact(request, family, client_factory())
+    if request.user_project_notes and _has_protected_answer(request.user_project_notes):
+        raise ValueError("Use a fresh project summary for this artifact")
+    discipline = family["discipline"]
+    market = "any" if request.target_market == "global" else request.target_market
+    memory = workflow_memory(owner)
+    plan = _plan(memory, request, discipline, market, request.artifact_type)
+    executed = ["read_career_family"]
+    result = coach_agent.career_artifact(request, family, client_factory(), plan, executed)
     with _STORE.lock:
         _check_family_lock(request.family_id, owner, battery)
         session = _STORE.coach_sessions.get(owner)
         if session is None:
             raise DebriefLocked("Refresh your practice session and try again")
         session.debrief_families.add(request.family_id)
-    return result
+    return _remember(result, memory, plan, discipline, market, request.artifact_type, executed)
 
 
 def agent_debrief(request: DebriefRequest, owner: str | None, client_factory):
@@ -853,20 +933,35 @@ def agent_debrief(request: DebriefRequest, owner: str | None, client_factory):
                 raise ValueError("The scored case must match this battery and family")
         elif not request.cued_practice:
             raise ValueError("Supply the scored battery and case handle or explicitly start cued practice")
+        memory = workflow_memory(owner)
+        plan = _plan(memory, request, "ds_math", "any", "debrief")
         client = client_factory()
         # Record before release, under the same lock as Far commitments and starts.
         if session:
             session.debrief_families.add(edge.edge_id)
     result = coach_agent.debrief_diagnosis(request, client, edge, scored_pair,
-                                          protected=lambda: has_uncommitted_far(owner))
+                                          protected=lambda: has_uncommitted_far(owner), workflow=plan)
     if client.base_url:
         # A provider can repeat a held-out answer from memory or from caller-supplied history.
-        prose = " ".join((result["reply"] + " " + result["socratic_follow_up"]).casefold().split())
-        for pair in eng.pairs.values():
-            if pair is not scored_pair and any(" ".join(anchor.casefold().split()) in prose
-                                              for anchor in pair["far_item_uncued"]["rubric"].values()):
-                raise ProviderError("Provider returned a protected diagnostic answer")
-    return result
+        if _has_protected_answer(result["reply"] + " " + result["socratic_follow_up"], scored_pair):
+            raise ProviderError("Provider returned a protected diagnostic answer")
+    result = coach_agent.critique_coaching_response(result, request, career_graph.families(eng)[edge.edge_id])
+    sequence = [entry["tool"] for entry in result["tool_trace"]]
+    return _remember(result, memory, plan, "ds_math", "any", "debrief", [*sequence, "critique_coaching_response"])
+
+
+def agent_roleplay(request, owner, client_factory):
+    memory = workflow_memory(owner)
+    market = "cn" if request.scenario_id in coach_agent.CN_DRILLS else "us" if request.scenario_id == coach_agent.AUTH_SCENARIO else "any"
+    plan = _plan(memory, request, "all", market, "roleplay")
+    result = coach_agent.roleplay_turn(request, client_factory(), lambda: has_uncommitted_far(owner),
+                                      lambda: reserve_live_roleplay(owner), workflow=plan)
+    side = result["coaching_feedback"]
+    prose = "\n".join([result["stakeholder_reply"], side["sharper_phrasing"], *side["strengths"], *side["clarity_checks"]])
+    if _has_protected_answer(prose):
+        raise ProviderError("Provider returned a protected diagnostic answer")
+    sequence = [entry["tool"] for entry in result["tool_trace"]]
+    return _remember(result, memory, plan, "all", market, "roleplay", [*sequence, "critique_coaching_response"])
 
 
 def comm_coach(request: CoachRequest) -> dict:

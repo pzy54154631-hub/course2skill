@@ -11,11 +11,18 @@ def _localized(en, zh):
 
 
 @lru_cache(maxsize=1)
+def engine() -> GraphEngine:
+    return GraphEngine()
+
+
+@lru_cache(maxsize=1)
 def families(engine: GraphEngine) -> dict[str, dict]:
     data = read_json(DATA_ROOT / "community/transfer_graph/multi_major_skills.json")
     schema = read_json(DATA_ROOT / "schemas/multi_major_skills.schema.json")
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(data)
     catalog = read_json(DATA_ROOT / "community/benchmarks/open_source_transfer_tasks.json")
+    task_schema = read_json(DATA_ROOT / "schemas/open_source_transfer_tasks.schema.json")
+    Draft202012Validator(task_schema, format_checker=FormatChecker()).validate(catalog)
     tasks = {t["id"]: t for t in catalog["tasks"]}
     result = {}
     for edge in engine.edges.values():

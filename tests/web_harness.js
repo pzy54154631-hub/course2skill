@@ -205,7 +205,7 @@ function createTab(shared, protocol = 'http:') {
   const getItem = (key) => (shared.storage.has(key) ? shared.storage.get(key) : null);
   const session = new Map();
   const context = vm.createContext({
-    console, URL, setTimeout,
+    console, URL, setTimeout, clearTimeout,
     navigator: {clipboard: {writeText: async (text) => {
       if (tab.clipboardBlocked) throw new Error('NotAllowedError');
       tab.clipboard.push(String(text));
@@ -1007,6 +1007,54 @@ async function checkArtifactWorkspace() {
   await tick();
   assert.match(el('artifact-status').textContent, /诊断评分/);
   assert.equal(el('artifact-copy').disabled, true);
+
+  const slides = ['问题', '机制', '证据', '陈述'].map((label, i) => ({index: i + 1, stage_label: label,
+    title: label, core_message: '核对传感器记录', bullets: ['比较基线'], speaker_notes: '<em>记录</em>',
+    cognitive_load: 'low', formula_or_invariant: i === 1 ? '$e=r-y$' : null, sources: []}));
+  const deck = {revision: 1, title: '控制系统', slides, revision_log: []};
+  server.routes['/api/agent/slides/generate'] = body => {
+    assert.equal(body.family_id, 'ece_control_to_sensor_drift');
+    assert.equal(body.ui_language, 'zh-CN');
+    return {data: {deck, marp_markdown: 'marp 1', beamer_latex: 'tex 1'}};
+  };
+  server.routes['/api/agent/slides/refine'] = body => {
+    assert.equal(body.slide_index, 2);
+    assert.equal(body.instruction, '精简');
+    return {data: {deck: {...deck, revision: 2, revision_log: [{slides: [2], mode: 'offline'}]},
+      marp_markdown: 'marp 2', beamer_latex: 'tex 2'}};
+  };
+  el('artifact-view-slides').click();
+  await tick();
+  assert.equal(el('artifact-document').hidden, true);
+  assert.equal(el('slide-tabs').children.length, 4);
+  el('slide-tabs').children[2].click();
+  assert.match(el('slide-stage').textContent, /证据/);
+  el('slide-prev').click();
+  assert.match(el('slide-stage').textContent, /\$e=r-y\$/);
+  assert.equal(el('slide-notes-text').textContent, '<em>记录</em>');
+  assert.equal(el('slide-notes-text').children[0].nodeType, 3);
+  el('slide-instruction').value = '精简';
+  el('slide-editor').listeners.submit[0]({preventDefault() {}});
+  await tick();
+  assert.match(el('slide-stage').textContent, /v2/);
+  el('slide-copy').click();
+  await tick();
+  assert.equal(tab.clipboard.at(-1), 'marp 2');
+  for (const [id, ext, expected] of [['slide-marp', 'md', 'marp 2'], ['slide-beamer', 'tex', 'tex 2']]) {
+    el(id).click();
+    assert.equal(downloaded, 'ece_control_to_sensor_drift.' + ext);
+    assert.equal(await contents.text(), expected);
+  }
+  el('artifact-view-doc').click();
+  el('artifact-view-slides').click();
+  await tick();
+  assert.match(el('slide-stage').textContent, /v2/);
+  server.routes['/api/agent/slides/generate'] = () => ({status: 409, data: {detail: 'locked'}});
+  el('artifact-view-slides').click();
+  await tick();
+  assert.equal(el('slide-workspace').hidden, true);
+  assert.equal(el('slide-retry').hidden, false);
+  assert.match(el('slide-status').textContent, /diagnostic/);
 }
 
 main().then((out) => { process.stdout.write(JSON.stringify(out)); })

@@ -223,7 +223,7 @@
           <p class="studio-kicker">Career studio</p>
           <h2 id="studio-title">Artifact workspace</h2>
           <label>Course pathway<select id="artifact-family"></select></label>
-          <label>Deliverable<select id="artifact-type">
+          <label id="artifact-type-wrap">Deliverable<select id="artifact-type">
             <option value="interview_prep">Interview prep card</option>
             <option value="resume_star">Resume STAR upgrade</option>
             <option value="study_plan_7day">Seven-day bridge plan</option>
@@ -237,10 +237,21 @@
           </label>
           <button id="artifact-generate" class="btn primary" disabled>Generate Markdown</button>
           <ol id="artifact-plan" class="artifact-plan" aria-label="Agent workflow"></ol>
+          <details id="workflow-memory" class="workflow-memory">
+            <summary>Workflow Memory (AWM)</summary>
+            <div id="workflow-list"></div>
+            <div id="workflow-status" role="status" class="footnote"></div>
+          </details>
         </div>
         <article class="artifact-paper" aria-labelledby="artifact-paper-title">
           <div class="paper-toolbar"><strong id="artifact-paper-title">Deliverable preview</strong>
-            <span class="paper-format">.md</span></div>
+            <div class="deck-switch" role="group" aria-label="Preview format">
+              <button type="button" id="artifact-view-doc" aria-pressed="true">Document (.md)</button>
+              <button type="button" id="artifact-view-slides" aria-pressed="false">4-Slide PMRC Deck</button>
+            </div>
+          </div>
+          <div id="artifact-document">
+          <div id="artifact-review"></div>
           <div id="artifact-output" class="paper-body" tabindex="0" data-verbatim></div>
           <p id="artifact-status" class="footnote" role="status"></p>
           <div class="button-row paper-actions">
@@ -248,6 +259,43 @@
             <button id="artifact-download" class="btn small" disabled>Download .md</button>
             <button id="artifact-rehearse" class="btn small">Rehearse with a stakeholder</button>
           </div>
+          </div>
+          <section id="artifact-slides" hidden aria-label="Teaching and technical pitch deck">
+            <p id="slide-status" class="footnote" role="status"></p>
+            <button id="slide-retry" class="btn small" type="button" hidden>Reload deck</button>
+            <div id="slide-workspace" hidden>
+              <div class="deck-nav">
+                <div id="slide-tabs" role="group" aria-label="PMRC stages"></div>
+                <div class="deck-paging">
+                  <button type="button" id="slide-prev" class="btn small">Prev</button>
+                  <button type="button" id="slide-next" class="btn small">Next</button>
+                </div>
+              </div>
+              <div id="slide-stage" class="deck-stage" tabindex="0"></div>
+              <details id="slide-notes"><summary>Speaker Notes</summary><p id="slide-notes-text" data-verbatim></p></details>
+              <form id="slide-editor" class="slide-editor">
+                <h3>Interactive Slide Editor</h3><small>Auto-Slides ReAct</small>
+                <fieldset id="slide-controls"><legend class="sr-only">Refinement controls</legend>
+                  <div class="deck-chips">
+                    <button type="button" class="major-chip" data-edit="simplify">Simplify slide</button>
+                    <button type="button" class="major-chip" data-edit="follow-up">Add interviewer follow-up</button>
+                    <button type="button" class="major-chip" data-edit="cn">CN Recruiting lens</button>
+                    <button type="button" class="major-chip" data-edit="us">US STAR lens</button>
+                  </div>
+                  <label for="slide-instruction" class="sr-only">Slide instruction</label>
+                  <div class="deck-command"><input id="slide-instruction" maxlength="4000" required
+                    placeholder="Ask for a change to this slide…">
+                    <button type="submit" class="btn primary">Refine Slide</button>
+                  </div>
+                </fieldset>
+              </form>
+              <div class="button-row paper-actions">
+                <button type="button" class="btn small" id="slide-copy">Copy Marp .md</button>
+                <button type="button" class="btn small" id="slide-marp">Download Marp .md</button>
+                <button type="button" class="btn small" id="slide-beamer">Download Beamer .tex</button>
+              </div>
+            </div>
+          </section>
         </article>
       </section>
       <div class="view-head">

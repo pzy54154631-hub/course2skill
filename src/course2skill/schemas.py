@@ -49,6 +49,7 @@ Discipline = Literal["all", "ds_math", "cs_swe", "econ_fin", "ece_eng", "bio_hea
 
 
 class ArtifactRequest(StrictModel):
+    workflow_id: Text | None = Field(default=None, max_length=80)
     family_id: Text = Field(max_length=100)
     discipline: Discipline = "all"
     artifact_type: Literal["interview_prep", "resume_star", "study_plan_7day"]
@@ -59,7 +60,24 @@ class ArtifactRequest(StrictModel):
     ui_language: Literal["zh-CN", "en-US"] = "en-US"
 
 
+class SlideDeckRequest(StrictModel):
+    family_id: Text = Field(max_length=100)
+    target_market: Literal["global", "cn", "us"] = "global"
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+    project_notes: PracticeText | None = None
+    battery_id: Text | None = None
+
+
+class SlideDeckRefineRequest(StrictModel):
+    deck: dict
+    instruction: PracticeText
+    slide_index: int | None = Field(default=None, ge=1, le=4)
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+    battery_id: Text | None = None
+
+
 class DebriefRequest(StrictModel):
+    workflow_id: Text | None = Field(default=None, max_length=80)
     family_id: Text
     user_diagnosis: PracticeText
     battery_id: Text | None = None
@@ -72,6 +90,7 @@ class DebriefRequest(StrictModel):
 
 
 class RoleplayRequest(StrictModel):
+    workflow_id: Text | None = Field(default=None, max_length=80)
     scenario_id: Literal["metric_definition_discrepancy", "logging_schema_migration",
                          "batch_feature_backfill", "cpt_opt_timeline", "cn_metric_discrepancy",
                          "cn_project_depth_defense", "cn_backfill_sla_tradeoff", "cn_internship_timeline"]

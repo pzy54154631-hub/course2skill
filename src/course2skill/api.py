@@ -10,9 +10,8 @@ from pydantic import ValidationError
 
 from . import __version__, services
 from .graph_engine import DATA_ROOT
-from .coach_agent import roleplay_turn
 from .llm_client import LLMClient, ProviderError
-from .schemas import ArtifactRequest, DebriefRequest, Discipline, RoleplayRequest
+from .schemas import ArtifactRequest, DebriefRequest, Discipline, RoleplayRequest, SlideDeckRequest, SlideDeckRefineRequest
 
 WEB_ROOT = DATA_ROOT / "web"
 
@@ -174,12 +173,48 @@ def artifact(request: ArtifactRequest, http: Request, response: Response):
                 lambda: LLMClient.configured(http.headers))
 
 
+@app.post("/api/agent/slides/generate")
+def generate_slides(request: SlideDeckRequest, http: Request, response: Response):
+    return _run(services.agent_slide_deck, request, _coach_session(http, response),
+                lambda: LLMClient.configured(http.headers))
+
+
+@app.post("/api/agent/slides/refine")
+def refine_slides(request: SlideDeckRefineRequest, http: Request, response: Response):
+    return _run(services.agent_slide_deck_refine, request, _coach_session(http, response),
+                lambda: LLMClient.configured(http.headers))
+
+
 @app.post("/api/agent/roleplay")
 def agent_roleplay(request: RoleplayRequest, http: Request, response: Response):
     owner = _coach_session(http, response)
-    return _run(roleplay_turn, request, _run(LLMClient.configured, http.headers),
-                lambda: services.has_uncommitted_far(owner),
-                lambda: services.reserve_live_roleplay(owner))
+    return _run(services.agent_roleplay, request, owner, lambda: LLMClient.configured(http.headers))
+
+
+@app.get("/api/agent/workflows")
+def agent_workflows(http: Request, response: Response):
+    memory = _run(services.workflow_memory, _coach_session(http, response))
+    return {"workflows": memory.list()}
+
+
+@app.get("/api/agent/workflows/{workflow_id}/skill")
+def agent_workflow_skill(workflow_id: str, http: Request, response: Response):
+    try:
+        return _run(services.workflow_skill, _coach_session(http, response), workflow_id)
+    except KeyError:
+        raise HTTPException(404, "Unknown workflow") from None
+
+
+@app.delete("/api/agent/workflows/{workflow_id}")
+def delete_agent_workflow(workflow_id: str, http: Request, response: Response):
+    memory = _run(services.workflow_memory, _coach_session(http, response))
+    try:
+        memory.delete(workflow_id)
+    except KeyError:
+        raise HTTPException(404, "Unknown workflow") from None
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return {"deleted": workflow_id}
 
 
 @app.post("/api/comm/coach")

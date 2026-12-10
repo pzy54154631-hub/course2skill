@@ -1,5 +1,11 @@
 """Compile exportable Markdown from public graph evidence and optional project notes."""
 
+import re
+import unicodedata
+
+from .comm_coach import AUTHORIZATION_NOTICE
+from .quality_critic import AUTH_TERMS, OUTCOME_CLAIM, review_once, supported_claims
+
 ARTIFACT_TITLES = {
     "interview_prep": ("Interview prep card", "面试深挖备考卡"),
     "resume_star": ("Resume STAR upgrade", "简历项目 STAR 升级稿"),
@@ -81,3 +87,51 @@ def render_artifact(request, family, focus=0, lead_task=0, delta_index=0, excerp
     return {"family_id": family["family_id"], "discipline": family["discipline"], "artifact_type": kind,
             "target_market": request.target_market, "ui_language": request.ui_language, "title": title,
             "agent_plan": [step[zh] for step in STEPS], "markdown": "\n".join(lines).rstrip() + "\n"}
+
+
+def critique_and_refine_artifact(draft, request, family, **choices):
+    """Inspect the actual Markdown against the chosen public family and rebuild weak sections once."""
+    zh = request.ui_language == "zh-CN"
+    lang = "zh" if zh else "en"
+    kind = request.artifact_type
+    notes = request.user_project_notes or ""
+    needs_notice = bool(AUTH_TERMS.search(unicodedata.normalize("NFKC", notes + "\n" + draft["markdown"])))
+    if OUTCOME_CLAIM.search(unicodedata.normalize("NFKC", notes)):
+        request = request.model_copy(update={"user_project_notes": None})
+        choices.pop("excerpt", None)
+    baseline = render_artifact(request, family, **choices)["markdown"]
+    selected = family["assumption_delta"][choices.get("delta_index", 0)]
+    failure, check = (selected[k][lang] for k in ("production_violation", "detection_method"))
+    tasks = family["practice_tasks"]
+    task = tasks[choices.get("lead_task", 0)]
+    gaps = [g[lang] for g in family["external_skill_gaps"]]
+    action = re.compile(r"\b(write|record|build|compare|create|run|implement|deliver|test|attach|verify|measure|document|check|replace)\b"
+                        r"|写|记录|建立|对比|构造|运行|进行|实现|提交|验证|比较|替换", re.I)
+    def evaluate(result):
+        md = result["markdown"]
+        if kind == "resume_star":
+            structured = all(f"- **{k}**" in md for k in "STAR") and bool(action.search(md))
+        elif kind == "study_plan_7day":
+            days = re.findall(r"^## (?:Day (\d+)|第 (\d+) 天)\n(.+)", md, re.M)
+            structured = [en or zh_day for en, zh_day, _ in days] == list("1234567") and all(action.search(day) for _, _, day in days)
+        else:
+            structured = any(q[lang] in md for q in family["interview_prompts"]) and "### 1." in md
+        grounded = any(t["url"] in md and t["exercise"][lang] in md for t in tasks) or any(g in md for g in gaps)
+        # New practice links and public verification instructions are also evidence.
+        evidence = "\n".join([baseline, failure, check, *(f"- [{t['name']}]({t['url']}) — {t['exercise'][lang]}" for t in tasks)])
+        honest = supported_claims(md, evidence, needs_notice, AUTHORIZATION_NOTICE if AUTHORIZATION_NOTICE in md else None)
+        if kind == "resume_star" and not re.search(r"\d", notes):
+            honest = honest and "[your metric]" in md
+        return (failure in md and check in md, bool(md.startswith("# ") and structured), grounded, honest)
+
+    def revise(result, marks):
+        md = result["markdown"] if marks[1] and marks[3] else baseline
+        if failure not in md or check not in md:
+            md += "\n## " + ("验证生产约束" if zh else "Verify the production constraint") + f"\n{failure}\n{check}\n"
+        if not any(t["url"] in md and t["exercise"][lang] in md for t in tasks) and not any(g in md for g in gaps):
+            md += "\n## " + ("开源实战" if zh else "Open-source practice") + f"\n- [{task['name']}]({task['url']}) — {task['exercise'][lang]}\n"
+        if needs_notice and AUTHORIZATION_NOTICE not in md:
+            md += "\n" + AUTHORIZATION_NOTICE + "\n"
+        return {**result, "markdown": md}
+
+    return review_once(draft, evaluate, revise)

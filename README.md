@@ -18,6 +18,12 @@ Pick a course in **Career studio**, inspect the assumption that fails in product
 
 The catalog has twelve practice families. The matched diagnostic battery and synthetic benchmark cover the six APPM/DS families. Query `GET /api/graph/multi-major?discipline=cs_swe`, or post `{"label":"计量经济学","discipline":"all"}` to `/api/graph/map-course`. Read `transfer_families` for career paths. Omitting the discipline preserves existing diagnostic matches for courses with a public crosswalk.
 
+### Research-Grounded Agent Upgrades (AWM + Senior-Engineer Critic + ICME 2026 `Auto-Slides`)
+
+- **Agent Workflow Memory (AWM — ICML 2025, `src/course2skill/workflow_memory.py`):** Online induction, retrieval, reuse, and 1-click **`SKILL.md`** export of parameterized career-coaching workflows (4 seeded + up to 20 learned recipes, with zero diagnostic-answer contamination; `GET /api/agent/workflows`, `GET /api/agent/workflows/{id}/skill`).
+- **Senior-Engineer Quality Critic (`src/course2skill/quality_critic.py`):** Reviews every generated Career Artifact, 4-dim Debrief, and Roleplay turn across 4 hiring-bar criteria (production specificity, structure & actionability, open-source grounding, and epistemic/metric honesty), auto-refining weak drafts and surfacing the transparent scorecard in Career Studio.
+- **ICME 2026 `Auto-Slides` 4-Slide PMRC Teaching & Interview Pitch Deck (`src/course2skill/slide_deck.py`):** Switches Career Studio's right pane between Markdown Documents and a **4-Slide PMRC "Classroom → Production" Deck** (`Problem → Mechanism & Assumption Delta → Benchmark Proof → STAR Pitch & 7-Day Plan`, `POST /api/agent/slides/generate`), with an **Interactive Natural-Language ReAct Slide Editor** (`POST /api/agent/slides/refine`, EN & 中文, respecting the 409 active-battery drill lock) and 1-click **Marp Markdown (`.md`)** and **LaTeX Beamer (`.tex`)** export.
+
 ### Deploy
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy)

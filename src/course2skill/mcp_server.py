@@ -13,7 +13,6 @@ from typing import NamedTuple
 from pydantic import ValidationError
 
 from . import __version__, services
-from .coach_agent import roleplay_turn
 from .llm_client import LLMClient
 from .schemas import ArtifactRequest, RoleplayRequest
 
@@ -110,8 +109,7 @@ def career_tools():
                 ArtifactRequest, lambda req: services.agent_artifact(req, owner, LLMClient.configured)),
             "stakeholder_mock_interview": _modeled(
                 "Rehearse a stakeholder interview. Send the public scenario, persona, new response and prior turns.",
-                RoleplayRequest, lambda req: roleplay_turn(req, LLMClient.configured(),
-                    lambda: services.has_uncommitted_far(owner), lambda: services.reserve_live_roleplay(owner)))}
+                RoleplayRequest, lambda req: services.agent_roleplay(req, owner, LLMClient.configured))}
 
 
 def _error(request_id, code: int, message: str) -> dict:

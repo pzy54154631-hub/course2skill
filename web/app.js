@@ -376,8 +376,8 @@ function explain(detail) {
   return detail.message || '';
 }
 
-async function api(path, body, headers = {}) {
-  const init = body === undefined ? {} : {
+async function api(path, body, headers = {}, method = 'GET') {
+  const init = body === undefined ? {method} : {
     method: 'POST', headers: {'Content-Type': 'application/json', ...headers}, redirect: 'error', body: JSON.stringify(body),
   };
   let response;
@@ -995,10 +995,12 @@ async function commitItem(text) {
 
 function applyStep(step) {
   const drill = state.drill;
+  const newBattery = drill.batteryId !== step.battery_id;
   drill.batteryId = step.battery_id;
   drill.stage = step.stage;
   drill.total = step.total_items;
   drill.committed = step.committed_items;
+  if (slideStudio.visible && (newBattery || step.stage === 'rate')) scheduleDeck();
   drill.item = step.item || null;
   drill.cases = step.cases || [];
   drill.scale = step.rating_scale || '';
@@ -2365,6 +2367,7 @@ function renderDebrief() {
     mount(answer, 'Reviewing your diagnosis…');
     await guarded(async () => {
       const result = await api('/api/agent/debrief', {family_id: family.edge_id, user_diagnosis: text,
+        ...chosenWorkflow('debrief'),
         battery_id: scored ? drill.batteryId : null, scored_case_handle: scored?.case_id || null,
         ui_language: state.uiLanguage, cued_practice: !scored, history: history.slice(-12),
         bilingual_mode: $('toggle-bilingual').checked ? 'en_with_zh_glossary' : 'en_only'}, providerHeaders());
@@ -2372,7 +2375,7 @@ function renderDebrief() {
       history.push({role: 'user', content: text}, {role: 'assistant',
         content: (result.reply + ' ' + result.socratic_follow_up).slice(0, 4000)});
       if (input.value.trim() === text) input.value = '';
-      mount(answer, h('p', null, result.reply), RUBRIC.map(d => {
+      mount(answer, reviewBadge(result), h('p', null, result.reply), RUBRIC.map(d => {
         const feedback = result.dimension_feedback[d];
         return h('div', {class: 'dimension'}, h('strong', null, term(d)),
           feedback.strong_points.length ? 'Mentioned: ' + feedback.strong_points.join(', ') : null,
@@ -2396,6 +2399,7 @@ function invalidateInterview() {
 }
 
 function resetInterview() {
+  chosenWorkflows.delete('roleplay');
   invalidateInterview();
   conversation = [];
   $('role-turns').replaceChildren();
@@ -2421,6 +2425,7 @@ async function sendInterview() {
   $('role-send').disabled = true;
   await guarded(async () => {
     const result = await api('/api/agent/roleplay', {scenario_id: $('role-scenario').value,
+      ...chosenWorkflow('roleplay'),
       ui_language: state.uiLanguage, persona: $('role-persona').value, user_message: text, history: conversation.slice(-12),
       directness: state.coach.directness, formality: state.coach.formality, international_overlay: state.overlay}, providerHeaders());
     if (!current()) return;
@@ -2429,7 +2434,7 @@ async function sendInterview() {
     const side = result.coaching_feedback;
     const list = items => h('ul', {class: 'gap-list'}, items.map(t => h('li', null, t)));
     $('role-turns').append(h('article', {class: 'role-turn stack-sm'}, h('strong', null, 'You'), h('p', {'data-verbatim': true}, text),
-      h('strong', null, humanize($('role-persona').value)), h('p', {class: 'quote'}, result.stakeholder_reply),
+      reviewBadge(result), h('strong', null, humanize($('role-persona').value)), h('p', {class: 'quote'}, result.stakeholder_reply),
       h('aside', {class: 'agent-sidebar stack-sm'}, h('h4', null, 'Coaching feedback'),
         side.strengths.length ? [h('strong', null, 'What worked'), list(side.strengths)] : null,
         h('strong', null, 'Sharper phrasing'), h('p', null, side.sharper_phrasing),
@@ -2448,19 +2453,260 @@ const MAJORS = {
 };
 const PLAN = ['Identify course assumptions', 'Trace production failure modes', 'Match open-source practice tasks', 'Generate the deliverable'];
 const studio = {families: [], family: null, result: null, revision: 0};
+const slideStudio = {visible: false, version: 0, timer: null, key: null, result: null, index: 0, busy: false};
+
+function slideRequest() {
+  return {family_id: studio.family.family_id, target_market: $('artifact-market').value,
+    ui_language: state.uiLanguage, project_notes: $('artifact-notes').value.trim() || null};
+}
+
+function showDeckFormat(slides) {
+  slideStudio.visible = slides;
+  $('artifact-view-doc').setAttribute('aria-pressed', String(!slides));
+  $('artifact-view-slides').setAttribute('aria-pressed', String(slides));
+  $('artifact-slides').hidden = !slides;
+  for (const id of ['artifact-document', 'artifact-type-wrap', 'artifact-generate', 'artifact-plan', 'workflow-memory']) {
+    $(id).hidden = slides;
+  }
+  $('artifact-notes-wrap').hidden = !slides && $('artifact-type').value !== 'resume_star';
+  if (slides) scheduleDeck();
+  else {
+    clearTimeout(slideStudio.timer);
+    slideStudio.version++;
+  }
+}
+
+function scheduleDeck(delay = 0) {
+  clearTimeout(slideStudio.timer);
+  const version = ++slideStudio.version;
+  slideStudio.busy = true;
+  $('slide-workspace').hidden = true;
+  $('slide-retry').hidden = true;
+  $('slide-status').textContent = 'Loading deck…';
+  slideStudio.timer = setTimeout(() => requestDeck(version), delay);
+}
+
+async function requestDeck(version, instruction) {
+  const context = slideRequest();
+  const key = JSON.stringify(context);
+  const body = instruction ? {deck: slideStudio.result.deck, instruction, ui_language: state.uiLanguage} : context;
+  // A named target in a typed command overrides the currently displayed frame.
+  if (instruction && !/\b(?:all|slide\s*-?\d+)\b|第\s*\d+\s*[页頁张]|全部|所有|全篇/i.test(instruction)) {
+    body.slide_index = slideStudio.index + 1;
+  }
+  if (state.drill?.batteryId) body.battery_id = state.drill.batteryId;
+  try {
+    const result = await api('/api/agent/slides/' + (instruction ? 'refine' : 'generate'), body,
+      instruction ? providerHeaders() : {});
+    if (version !== slideStudio.version) return;
+    if (instruction || key !== slideStudio.key || !slideStudio.result) {
+      slideStudio.result = result;
+      if (instruction && result.deck.target_market && result.deck.target_market !== context.target_market) {
+        $('artifact-market').value = result.deck.target_market;
+        resetArtifact(false);
+      }
+      slideStudio.key = JSON.stringify(slideRequest());
+      slideStudio.index = instruction ? result.deck.revision_log.at(-1).slides[0] - 1 : 0;
+    }
+    if (studio.family.discipline === 'ds_math') recordExposure('cards', studio.family.family_id);
+    $('slide-workspace').hidden = false;
+    $('slide-retry').hidden = true;
+    $('slide-status').textContent = '';
+    if (instruction) {
+      $('slide-instruction').value = '';
+      $('slide-status').textContent = result.deck.revision_log.at(-1).mode === 'live_llm'
+        ? 'Slide revised with your provider.' : 'Slide revised offline.';
+    }
+    renderSlide();
+  } catch (error) {
+    if (version !== slideStudio.version) return;
+    if (error.status === 409 || !instruction) {
+      $('slide-workspace').hidden = true;
+      $('slide-retry').hidden = false;
+    }
+    $('slide-status').textContent = error.status === 409
+      ? 'Finish or close the active diagnostic, then reload the deck.' : error.message;
+  } finally {
+    if (version === slideStudio.version) {
+      slideStudio.busy = false;
+      $('slide-controls').disabled = false;
+    }
+  }
+}
+
+function renderSlide() {
+  const deck = slideStudio.result.deck;
+  const slide = deck.slides[slideStudio.index];
+  const select = index => { slideStudio.index = index; renderSlide(); };
+  mount($('slide-tabs'), deck.slides.map((s, index) => h('button', {type: 'button',
+    'aria-pressed': String(index === slideStudio.index), onclick: () => select(index)}, s.index + ' ' + s.stage_label)));
+  $('slide-prev').disabled = slideStudio.index === 0;
+  $('slide-next').disabled = slideStudio.index === deck.slides.length - 1;
+  const loads = {low: 'Cognitive load · Low', moderate: 'Cognitive load · Moderate', high: 'Cognitive load · High'};
+  const sourceUrls = new Set(studio.family.practice_tasks.map(task => task.url));
+  mount($('slide-stage'),
+    h('div', {class: 'deck-meta'}, h('span', null, 'PMRC'),
+      h('span', {title: 'Estimated from visible text and bullet count.'}, loads[slide.cognitive_load]),
+      h('span', {title: 'Technical content is grounded in the public pathway and its practice tasks.'}, 'Source Verified'),
+      h('span', null, 'v' + deck.revision)),
+    h('small', {class: 'deck-pathway'}, deck.title), h('h3', null, slide.title),
+    h('p', {class: 'deck-message'}, slide.core_message),
+    h('ul', null, slide.bullets.map(text => h('li', null, text))),
+    slide.formula_or_invariant && h('code', {class: 'deck-formula', title: slide.formula_or_invariant},
+      slide.display_notation || slide.formula_or_invariant),
+    slide.sources.filter(source => sourceUrls.has(source.url)).map(source =>
+      h('a', {class: 'deck-source', href: source.url, target: '_blank', rel: 'noopener noreferrer'}, source.name)));
+  $('slide-notes-text').textContent = slide.speaker_notes;
+}
+
+function initSlideEditor() {
+  $('artifact-view-doc').addEventListener('click', () => showDeckFormat(false));
+  $('artifact-view-slides').addEventListener('click', () => showDeckFormat(true));
+  $('slide-retry').addEventListener('click', () => scheduleDeck());
+  $('slide-prev').addEventListener('click', () => { slideStudio.index--; renderSlide(); });
+  $('slide-next').addEventListener('click', () => { slideStudio.index++; renderSlide(); });
+  const refine = instruction => {
+    if (!instruction || slideStudio.busy || !slideStudio.result) return;
+    slideStudio.busy = true;
+    $('slide-controls').disabled = true;
+    $('slide-status').textContent = 'Revising slide…';
+    requestDeck(++slideStudio.version, instruction);
+  };
+  for (const chip of document.querySelectorAll('#slide-controls [data-edit]')) {
+    chip.addEventListener('click', () => refine(chip.dataset.edit));
+  }
+  $('slide-editor').addEventListener('submit', event => {
+    event.preventDefault();
+    refine($('slide-instruction').value.trim());
+  });
+  $('slide-copy').addEventListener('click', async () => {
+    const text = slideStudio.result.marp_markdown;
+    if (await copyText(text)) $('slide-status').textContent = 'Marp Markdown copied.';
+    else {
+      const field = h('textarea', {readonly: true, value: text, 'aria-label': 'Marp Markdown'});
+      mount($('slide-status'), 'Select and copy the Markdown.', field);
+      field.select();
+    }
+  });
+  $('slide-marp').addEventListener('click', () => downloadMarkdown(slideStudio.result.marp_markdown,
+    studio.family.family_id + '.md'));
+  $('slide-beamer').addEventListener('click', () => downloadMarkdown(slideStudio.result.beamer_latex,
+    studio.family.family_id + '.tex', 'application/x-tex'));
+}
 const studioText = (en, zh) => state.uiLanguage === 'zh-CN' ? zh : en;
+const chosenWorkflows = new Map();
+const chosenWorkflow = kind => chosenWorkflows.has(kind) ? {workflow_id: chosenWorkflows.get(kind)} : {};
+let workflowRevision = 0;
+
+function reviewBadge(result) {
+  const review = result.critic_review;
+  const workflow = result.workflow_used;
+  if (!review || !workflow) return null;
+  if ($('workflow-memory').open) loadWorkflows();
+  const label = (en, zh) => h('span', {'data-alternate': zh}, en);
+  const mark = value => value ? '✓' : '–';
+  return h('div', {class: 'review-strip'},
+    label('🧠 Workflow: ' + workflow.name_en, '🧠 工作流：' + workflow.name_zh),
+    h('details', {class: 'critic-card'}, h('summary', null,
+      label('✓ Senior Critic ' + review.score_after + '/4', '✓ 资深工程师评审 ' + review.score_after + '/4')),
+      h('p', null, label(review.summary_en, review.summary_zh)),
+      h('strong', null, 'Draft → reviewed'), ' ' + review.score_before + '/4 → ' + review.score_after + '/4',
+      h('ul', null, review.criteria.map(c => h('li', null, label(c.label_en, c.label_zh),
+        h('span', null, mark(c.before) + ' → ' + mark(c.after)))))));
+}
+
+function downloadMarkdown(markdown, filename, mime = 'text/markdown') {
+  const url = URL.createObjectURL(new Blob([markdown], {type: mime + ';charset=utf-8'}));
+  const link = h('a', {href: url, download: filename});
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function applyWorkflow(row) {
+  const kind = row.workflow_kind;
+  if (kind === 'roleplay') {
+    if (row.target_market === 'cn') await chooseDomestic(true, true);
+    if (row.target_market === 'us') $('role-scenario').value = 'cpt_opt_timeline';
+    resetInterview();
+    chosenWorkflows.set(kind, row.id);
+    $('role-message').focus();
+  } else if (kind === 'debrief') {
+    bridgeFamily = state.byId.has(studio.family.family_id) ? studio.family.family_id : state.byId.keys().next().value;
+    chosenWorkflows.set(kind, row.id);
+    revealBridge('debrief-panel');
+  } else {
+    if (row.discipline !== 'all' && studio.family.discipline !== row.discipline) {
+      selectCareer(studio.families.find(f => f.discipline === row.discipline).family_id);
+    }
+    if (row.target_market !== 'any') $('artifact-market').value = row.target_market;
+    $('artifact-type').value = kind;
+    await generateArtifact(row.id);
+  }
+}
+
+async function loadWorkflows() {
+  const revision = ++workflowRevision;
+  const status = $('workflow-status');
+  status.textContent = 'Loading workflows…';
+  try {
+    const {workflows} = await api('/api/agent/workflows');
+    if (revision !== workflowRevision) return;
+    mount($('workflow-list'), workflows.map(row => {
+      const url = '/api/agent/workflows/' + encodeURIComponent(row.id);
+      const button = (name, action) => h('button', {class: 'btn small', type: 'button', onclick: async event => {
+        const control = event.currentTarget || event.target;
+        control.disabled = true;
+        try { await action(); } catch (error) { status.textContent = error.message; }
+        finally { control.disabled = false; }
+      }}, name);
+      const learned = row.source === 'online_induced';
+      const market = {any: 'Any market', cn: 'China', us: 'United States'}[row.target_market];
+      return h('article', {class: 'workflow-row'},
+        h('header', null, h('strong', {'data-alternate': row.name_zh}, row.name_en), h('small', null, '×' + row.uses)),
+        h('small', null, h('span', null, learned ? 'Learned' : 'Seeded'), ' · ',
+          MAJORS[row.discipline] ? h('span', {'data-alternate': MAJORS[row.discipline][1]}, MAJORS[row.discipline][0])
+            : h('span', null, 'All disciplines'), ' · ', h('span', null, market)),
+        h('p', {'data-alternate': row.description_zh}, row.description_en),
+        h('details', null, h('summary', null, 'Workflow steps'),
+          h('ol', null, row.parameterized_steps_en.map((step, i) =>
+            h('li', {'data-alternate': row.parameterized_steps_zh[i]}, step)))),
+        h('div', {class: 'button-row'}, button('Apply Workflow', () => applyWorkflow(row)),
+          button('Copy SKILL.md', async () => {
+            const {markdown} = await api(url + '/skill');
+            if (await copyText(markdown)) status.textContent = 'Skill copied.';
+            else {
+              const field = h('textarea', {readonly: true, value: markdown, 'aria-label': 'SKILL.md'});
+              mount(status, field);
+              field.select();
+            }
+          }), button('Download SKILL.md', async () => {
+            const skill = await api(url + '/skill');
+            downloadMarkdown(skill.markdown, skill.filename);
+          }), learned ? button('Delete', async () => {
+            await api(url, undefined, {}, 'DELETE');
+            if (chosenWorkflows.get(row.workflow_kind) === row.id) chosenWorkflows.delete(row.workflow_kind);
+            await loadWorkflows();
+          }) : null));
+    }));
+    status.textContent = '';
+  } catch (error) { if (revision === workflowRevision) status.textContent = error.message; }
+}
 
 function displayPlan(steps, done) {
   mount($('artifact-plan'), steps.map(step => h('li', {class: done ? 'done' : ''},
     h('span', {'aria-hidden': true}, done ? '✓' : '○'), step)));
 }
 
-function resetArtifact() {
+function resetArtifact(refreshDeck = true) {
   studio.revision++;
   studio.result = null;
+  $('artifact-review').replaceChildren();
   $('artifact-copy').disabled = $('artifact-download').disabled = true;
   $('artifact-generate').disabled = !studio.family;
-  $('artifact-notes-wrap').hidden = $('artifact-type').value !== 'resume_star';
+  $('artifact-notes-wrap').hidden = !slideStudio.visible && $('artifact-type').value !== 'resume_star';
+  if (slideStudio.visible && refreshDeck) scheduleDeck(350);
   $('artifact-status').textContent = '';
   const preview = {
     resume_star: ['Project note → evidence → editable resume bullet', '项目摘要 → 验证证据 → 可编辑简历草稿'],
@@ -2526,7 +2772,7 @@ function displayMarkdown(markdown, tasks) {
   mount($('artifact-output'), blocks);
 }
 
-async function generateArtifact() {
+async function generateArtifact(workflowId) {
   resetArtifact();
   const revision = studio.revision;
   const f = studio.family;
@@ -2535,6 +2781,7 @@ async function generateArtifact() {
   const kind = $('artifact-type').value;
   const req = {family_id: f.family_id, discipline: f.discipline, artifact_type: kind,
     target_market: $('artifact-market').value, ui_language: state.uiLanguage};
+  if (typeof workflowId === 'string') req.workflow_id = workflowId;
   if (kind === 'resume_star' && $('artifact-notes').value.trim()) req.user_project_notes = $('artifact-notes').value.trim();
   try {
     const result = await api('/api/agent/artifact', req, providerHeaders());
@@ -2543,6 +2790,7 @@ async function generateArtifact() {
     if (f.discipline === 'ds_math') recordExposure('cards', f.family_id);
     displayPlan(result.agent_plan, true);
     displayMarkdown(result.markdown, f.practice_tasks);
+    mount($('artifact-review'), reviewBadge(result));
     $('artifact-copy').disabled = $('artifact-download').disabled = false;
     $('artifact-status').textContent = result.mode === 'live_llm'
       ? studioText('Generated with ', '生成模型：') + result.model : studioText('Generated offline', '已离线生成');
@@ -2555,6 +2803,9 @@ async function generateArtifact() {
 }
 
 async function initStudio() {
+  $('workflow-memory').addEventListener('toggle', () => {
+    if ($('workflow-memory').open) loadWorkflows();
+  });
   try {
     studio.families = (await api('/api/graph/multi-major')).skill_families;
     selectCareer(studio.families.find(f => f.discipline === 'cs_swe').family_id);
@@ -2563,6 +2814,7 @@ async function initStudio() {
     return;
   }
   for (const id of ['career-family', 'artifact-family']) $(id).addEventListener('change', e => selectCareer(e.target.value));
+  initSlideEditor();
   let lookupRevision = 0;
   $('studio-course-search').addEventListener('submit', async event => {
     event.preventDefault();
@@ -2610,12 +2862,7 @@ async function initStudio() {
   $('artifact-download').addEventListener('click', () => {
     const r = studio.result;
     if (!r) return;
-    const url = URL.createObjectURL(new Blob([r.markdown], {type: 'text/markdown;charset=utf-8'}));
-    const link = h('a', {href: url, download: r.family_id + '-' + r.artifact_type + '.md'});
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadMarkdown(r.markdown, r.family_id + '-' + r.artifact_type + '.md');
   });
 }
 

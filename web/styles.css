@@ -47,6 +47,44 @@
 .artifact-plan .done span { color: var(--good); }
 .artifact-paper { display: flex; flex-direction: column; }
 .paper-toolbar { border-bottom: 1px solid var(--border); padding-bottom: .8rem; }
+.deck-switch, #slide-tabs { display: inline-flex; flex-wrap: wrap; gap: .15rem; padding: .2rem; border-radius: .65rem; background: var(--surface-2); }
+.deck-switch button, #slide-tabs button {
+  border: 1px solid transparent; border-radius: .45rem; background: transparent;
+  padding: .4rem .6rem; font: inherit; font-size: .82rem; color: var(--text-2); cursor: pointer;
+}
+.deck-switch [aria-pressed="true"], #slide-tabs [aria-pressed="true"] {
+  background: var(--surface); border-color: var(--border-strong); color: var(--accent); font-weight: 650;
+}
+.deck-nav, .deck-paging, .deck-chips, .deck-command, .deck-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.deck-nav { justify-content: space-between; margin-block: .8rem; }
+.deck-chips .major-chip { color: var(--accent); border-color: var(--border-strong); font-size: .82rem; }
+.deck-chips .major-chip:hover { color: var(--text); background: var(--surface-2); }
+#artifact-document { display: flex; flex: 1; flex-direction: column; }
+.deck-stage {
+  aspect-ratio: 16 / 9; overflow: auto; overflow-wrap: anywhere; box-sizing: border-box;
+  padding: clamp(1rem, 2vw, 1.8rem); border: 1px solid var(--border-strong); border-top: .25rem solid var(--accent);
+  border-radius: .75rem; background: var(--surface); color: var(--text); scrollbar-gutter: stable;
+}
+.deck-meta { margin-bottom: .85rem; }
+.deck-meta span { background: var(--surface-2); border-radius: 1rem; padding: .15rem .5rem; font-size: .73rem; color: var(--text-2); }
+.deck-meta span:last-child { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.deck-pathway { color: var(--text-2); }
+.deck-stage h3 { font: 600 clamp(1.25rem, 2.1vw, 1.85rem)/1.15 Georgia, serif; margin: .35rem 0 .75rem; }
+.deck-message { border-inline-start: .2rem solid var(--accent); padding-inline-start: .65rem; font-weight: 600; }
+.deck-stage ul { padding-inline-start: 1.3rem; margin: .65rem 0; }
+.deck-stage li + li { margin-top: .3rem; }
+.deck-formula { display: block; background: var(--surface-2); padding: .5rem .7rem; border-radius: .4rem; white-space: pre-wrap; }
+.deck-source { display: inline-block; margin-inline-end: .8rem; }
+#slide-notes { margin-block: .8rem; }
+#slide-notes summary { cursor: pointer; }
+#slide-notes-text { white-space: pre-line; overflow-wrap: anywhere; }
+.slide-editor { border-block-start: 1px solid var(--border); padding-block: 1rem; }
+.slide-editor h3 { display: inline; margin-inline-end: .5rem; }
+.slide-editor small { color: var(--text-2); }
+.slide-editor fieldset { border: 0; margin: .65rem 0 0; padding: 0; min-width: 0; }
+.deck-command { margin-top: .7rem; }
+.deck-command input { flex: 1 1 13rem; min-width: 0; padding: .55rem; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: .45rem; font: inherit; }
+@media (max-width: 620px) { .deck-stage { aspect-ratio: auto; } }
 .paper-format { color: var(--text-2); }
 .paper-body { flex: 1; max-height: 44rem; overflow-y: auto; overflow-wrap: anywhere; }
 .paper-body > h3, .paper-placeholder h3 { font: 600 1.8rem/1.2 Georgia, serif; }
@@ -577,6 +615,18 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .role-turn { border-top: 1px solid var(--border); padding-block: 1rem; overflow-wrap: anywhere; }
 .agent-trace pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
 .agent-trace details { padding: .5rem 1rem; }
+.workflow-memory { border-block-start: 1px solid var(--border); padding-block: .75rem; }
+.workflow-memory summary, .critic-card summary { cursor: pointer; font-weight: 650; }
+.workflow-row { display: grid; gap: .4rem; padding-block: .8rem; border-block-end: 1px solid var(--border); }
+.workflow-row header, .critic-card li { display: flex; justify-content: space-between; gap: .75rem; }
+.workflow-row small { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.workflow-row p, .critic-card p { font-size: .87rem; margin: 0; }
+.review-strip { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1rem; padding: .7rem 1rem; background: var(--surface-2); font-size: .87rem; }
+.critic-card summary { color: var(--accent); }
+.critic-card[open] { flex-basis: 100%; }
+.critic-card p { margin-block: .6rem; }
+.critic-card ul { padding: 0; margin: .4rem 0; }
+.critic-card li { padding: .25rem 0; border-block-end: 1px solid var(--border); }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .bridge-card, .library { margin-block: 1rem; }
