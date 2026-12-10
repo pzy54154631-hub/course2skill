@@ -1,4 +1,4 @@
-"""Command line entry points: map-course, drill, evaluate-gap, serve, mcp."""
+"""Command line entry points: map-course, artifact, drill, evaluate-gap, lab, serve, mcp."""
 
 import json
 import sys
@@ -9,11 +9,14 @@ import typer
 
 from . import services
 from .llm_client import LLMClient, ProviderError
-from .schemas import ArtifactRequest
+from .schemas import ArtifactRequest, LabSimulateRequest
 from .schemas import RUBRIC_DIMENSIONS
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
                   help="Classroom-to-industry transfer diagnostics over public data.")
+lab_app = typer.Typer(add_completion=False, no_args_is_help=True,
+                      help="Executable counterfactual simulators and their benchmark summary.")
+app.add_typer(lab_app, name="lab")
 
 
 @app.callback()
@@ -116,6 +119,30 @@ def evaluate_gap(
     except ValueError as exc:
         _fail(exc)
     _emit(result)
+
+
+@lab_app.command("simulate")
+def lab_simulate(
+    family_id: str = typer.Argument(..., help="Pathway ID, for example cs_dsa_to_production_latency."),
+    level: str = typer.Option("L1", help="L0 clean textbook, L1 single violation, L2 compound "
+                                         "failure, or L3 null control."),
+    severity: float = typer.Option(1.0, help="Mutation severity from 0.25 to 2.0."),
+    seed: int = typer.Option(42, help="Simulator seed."),
+    ui_language: str = typer.Option("en-US", help="en-US or zh-CN."),
+):
+    """Run one seeded counterfactual pathway simulation and print its telemetry as JSON."""
+    try:
+        request = LabSimulateRequest(family_id=family_id, level=level, severity=severity, seed=seed,
+                                     ui_language=ui_language)
+        _emit(services.lab_simulate(request))
+    except ValueError as exc:
+        _fail(exc)
+
+
+@lab_app.command("benchmark")
+def lab_benchmark():
+    """Print the summary of the simulator benchmark and the synthetic EVSI ablation as JSON."""
+    _emit(services.lab_benchmark_summary())
 
 
 @app.command()

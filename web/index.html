@@ -52,6 +52,8 @@
     <a href="#diagnose" data-view="diagnose"><span class="step-num">2</span>Diagnose transfer gap</a>
     <span class="step-arrow" aria-hidden="true">→</span>
     <a href="#practice" data-view="practice"><span class="step-num">3</span>Practice interview and workplace</a>
+    <span class="step-arrow" aria-hidden="true">→</span>
+    <a href="#lab" data-view="lab"><span class="step-num">4</span>Counterfactual lab</a>
   </nav>
 
   <div class="page-wash">
@@ -337,6 +339,67 @@
         <div class="button-row"><button class="btn primary" id="role-send">Send reply</button>
           <button class="btn" id="role-reset">Restart interview</button></div>
       </section>
+    </section>
+
+    <!-- 4. Counterfactual lab. Its data is requested the first time this view opens. -->
+    <section id="view-lab" class="view" aria-labelledby="lab-title" hidden>
+      <div class="view-head">
+        <span class="eyebrow">Step 4 · DeltaTransfer-Bench</span>
+        <h2 id="lab-title">Counterfactual lab</h2>
+        <p>Run a seeded simulator for any pathway, break its textbook assumptions, and check whether your repair lowers the error on the same run. Every figure on this page is simulator output or a stated design assumption. None is a learner, hiring, or employment outcome.</p>
+      </div>
+      <div id="lab-status" class="notice" role="status" hidden></div>
+
+      <div class="card" id="lab-sandbox-card">
+        <div class="card-head">
+          <h3>Executable counterfactual stress test</h3>
+          <span class="badge synthetic">Executable simulator · not learner data</span>
+        </div>
+        <p class="card-lead">Twelve pathways across five disciplines, each at four mutation levels. The simulator replays the same random draws for every action, so a repair is judged against the exact run that failed.</p>
+        <div class="lab-controls">
+          <div class="filter-group">
+            <span class="filter-label" id="lab-discipline-label">Discipline</span>
+            <div id="lab-disciplines" class="pill-row" role="group" aria-labelledby="lab-discipline-label"></div>
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="lab-family">Pathway</label>
+            <select id="lab-family" class="lab-select"></select>
+          </div>
+          <div class="filter-group">
+            <span class="filter-label" id="lab-level-label">Mutation level</span>
+            <div id="lab-levels" class="pill-row" role="group" aria-labelledby="lab-level-label"></div>
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="lab-severity">Mutation severity</label>
+            <div class="lab-slider">
+              <input type="range" id="lab-severity" min="0.5" max="2" step="0.25" value="1">
+              <output id="lab-severity-out" for="lab-severity">1.00</output>
+            </div>
+            <button type="button" class="btn primary" id="lab-run">Run Simulation</button>
+          </div>
+          <p class="footnote">Running a DS / Math pathway names its assumptions and repairs, so it is recorded as cued practice for that family. The lab waits while a diagnostic battery is open.</p>
+        </div>
+        <div id="lab-telemetry" class="stack" aria-live="polite"></div>
+        <div id="lab-workbench" class="stack"></div>
+        <div id="lab-proof" class="stack" aria-live="polite"></div>
+      </div>
+
+      <div class="card" id="lab-evsi-card">
+        <div class="card-head">
+          <h3>Sequential Bayesian EVSI belief lab</h3>
+          <span class="badge neutral">Design assumptions · no learner data</span>
+        </div>
+        <p class="card-lead">Three latent gaps, five pass or fail probes, and one terminal action. Step through probe outcomes to watch the posterior move and to see where a loss-aware two-step lookahead and an entropy-greedy rule part ways.</p>
+        <div id="lab-evsi" class="stack" aria-live="polite"></div>
+      </div>
+
+      <div class="card" id="lab-ablation-card">
+        <div class="card-head">
+          <h3>Reproducible ablation summary</h3>
+          <span class="badge synthetic" id="lab-provenance" data-verbatim></span>
+        </div>
+        <div id="lab-ablation" class="stack"></div>
+      </div>
     </section>
   </main>
   </div>

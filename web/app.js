@@ -236,7 +236,7 @@ const HANDOFF_PRIVATE_EXAMPLE = {
   grades: {midterm: '<grade>'},
   bkt_mastery: {svd_conditioning_projection: '<mastery estimate>'},
 };
-const VIEWS = ['explore', 'diagnose', 'practice'];
+const VIEWS = ['explore', 'diagnose', 'practice', 'lab'];
 const OFFLINE_MESSAGE = 'Start the server with uvicorn course2skill.api:app and open http://127.0.0.1:8000';
 const TRANSFERFIT_PROFILE_MESSAGE = 'This looks like a TransferFit study profile; import it in SyllabusGuard instead.';
 const THEME_KEY = 'course2skill.theme';
@@ -645,6 +645,7 @@ function showView() {
   }
   window.scrollTo(0, 0);
   if (name === 'explore') requestAnimationFrame(drawLinks);
+  if (name === 'lab') openLab();
 }
 
 function go(name) {
@@ -1248,6 +1249,7 @@ function plotRow({min, max, ticks}, {marks = [], span = null, bars = [], markers
       'text-anchor': share < 0.08 ? 'start' : share > 0.92 ? 'end' : 'middle'}, span.label));
   }
   for (const mark of marks) {
+    if (mark.dot === false) continue; // An interval drawn over a bar needs no dot.
     svg.append(s('circle', {class: `dot ${mark.tone}`, cx: at(mark.value), cy: mark.y, r: 6}));
   }
   return svg;
@@ -2863,6 +2865,597 @@ async function initStudio() {
     const r = studio.result;
     if (!r) return;
     downloadMarkdown(r.markdown, r.family_id + '-' + r.artifact_type + '.md');
+  });
+}
+
+/* ---------------------------------------------------------------- 4. counterfactual lab */
+
+/* Nothing below runs, and no lab endpoint is requested, until the lab view first opens. */
+const LAB_LEVELS = {L0: 'L0 Clean Textbook', L1: 'L1 Single Violation', L2: 'L2 Compound Failure', L3: 'L3 Null Control'};
+const LAB_BANDS = {nominal: 'Nominal', moderate: 'Moderate', severe: 'Severe'};
+const LAB_ACTIONS = {auto: 'Auto', apply_baseline: 'Apply Baseline', intervene: 'Intervene'};
+const LAB_PICKS = [
+  ['detected_violations', 'candidate_violations', 'Violations you detect'],
+  ['proposed_interventions', 'candidate_interventions', 'Interventions to replay'],
+  ['verification_checks', 'candidate_verifications', 'Checks before shipping'],
+];
+// Each process-reward dimension with its weight in the total.
+const LAB_REWARDS = {
+  concept_selection: ['Concept Selection', 0.15], assumption_abduction: ['Assumption Abduction', 0.30],
+  intervention_repair: ['Intervention Repair', 0.35], executable_verification: ['Executable Verification', 0.20],
+};
+const LAB_STATES = {concept_gap: 'Concept Gap', assumption_transfer_gap: 'Assumption Transfer Gap',
+  external_tooling_gap: 'External Tooling Gap'};
+const LAB_POLICIES = {textbook_baseline: 'Textbook', over_cautious_heuristic: 'Over-Cautious',
+  surface_cue_heuristic: 'Surface-Cue', delta_transfer_neurosymbolic: 'DeltaTransfer Neuro-Symbolic'};
+const LAB_EVSI_POLICIES = {
+  evsi_2step_lookahead: 'Loss-aware 2-step EVSI', evsi_1step_myopic: 'Myopic 1-step EVSI',
+  entropy_greedy_tuned: 'Entropy greedy · tuned threshold', entropy_greedy: 'Entropy greedy · fixed threshold',
+  near_first_fixed: 'Fixed near-first script', always_drill_heuristic: 'Always drill · no probe',
+  random_probe: 'Random probes',
+};
+const LAB_SERIES = ['s1', 's2', 's3', 's4'];
+const lab = {opened: false, wired: false, scenarios: [], discipline: 'all', level: 'L1', action: 'auto',
+  sim: null, proof: null, picks: null, simRevision: 0, proofRevision: 0,
+  step: null, trail: [], probes: new Map(), asymmetry: 1.5, evsiRevision: 0, summary: null};
+
+/* English text whose Chinese wording came with the data. The locale layer swaps it in place. */
+const dual = (en, zh) => h('span', {'data-alternate': zh}, en);
+const figure = (text) => h('b', {'data-verbatim': true}, text);
+const signed2 = (value) => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(2)}`;
+
+/* Simulator telemetry spans many orders of magnitude: four significant digits, or an exponent. */
+function labNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return value == null ? '—' : String(value);
+  const size = Math.abs(value);
+  const text = size !== 0 && (size >= 1e5 || size < 1e-3) ? value.toExponential(2) : String(Number(value.toPrecision(4)));
+  return text.replace(/-/g, '−');
+}
+
+/* A 0-to-1 bar. Given a starting share, it animates from there to its value. */
+function labMeter(value, label, from) {
+  const share = (v) => `${(Math.max(0, Math.min(1, v)) * 100).toFixed(1)}%`;
+  const fillBar = h('span', {style: `width:${share(from == null ? value : from)}`});
+  if (from != null && from !== value) {
+    requestAnimationFrame(() => {
+      void fillBar.offsetWidth; // Commit the starting width so the change is animated.
+      fillBar.style.width = share(value);
+    });
+  }
+  return h('div', {class: 'lab-meter', role: 'meter', 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': 1,
+    'aria-valuenow': value.toFixed(3)}, fillBar);
+}
+
+const labContext = (body) => ({...body, ui_language: state.uiLanguage,
+  ...(state.drill?.batteryId ? {battery_id: state.drill.batteryId} : {})});
+
+function labLocked(locked) {
+  const status = $('lab-status');
+  status.hidden = !locked;
+  if (locked) {
+    mount(status, h('strong', null, 'The lab is closed while a diagnostic is open'),
+      'Finish or close the active diagnostic, and score its case on this pathway, then run the simulation again. The lab names each pathway’s assumptions and repairs, so it would cue an uncued item.');
+  }
+}
+
+function labFamilies() {
+  return lab.scenarios.filter((row) => lab.discipline === 'all' || row.discipline === lab.discipline);
+}
+
+function renderLabControls() {
+  mount($('lab-disciplines'),
+    pill(dual('All', '全部'), lab.discipline === 'all', () => setLabDiscipline('all')),
+    Object.entries(MAJORS).map(([key, [en, zh]]) => pill(dual(en, zh), lab.discipline === key, () => setLabDiscipline(key))));
+  const families = labFamilies();
+  const select = $('lab-family');
+  // The first run uses a pathway with no diagnostic case, so opening the lab cues nothing.
+  const fallback = families.find((row) => row.discipline !== 'ds_math') || families[0];
+  const chosen = families.some((row) => row.family_id === select.value) ? select.value : fallback && fallback.family_id;
+  mount(select, families.map((row) => h('option', {value: row.family_id, 'data-alternate': row.title_zh}, row.title_en)));
+  if (chosen) select.value = chosen;
+  mount($('lab-levels'), Object.entries(LAB_LEVELS).map(([level, label]) =>
+    pill(label, lab.level === level, () => setLabLevel(level))));
+}
+
+function clearLabSimulation() {
+  lab.simRevision++;
+  lab.sim = lab.proof = null;
+  $('lab-run').disabled = !$('lab-family').value;
+  renderLabSimulation();
+}
+
+function setLabDiscipline(discipline) {
+  lab.discipline = discipline;
+  const before = $('lab-family').value;
+  renderLabControls();
+  if ($('lab-family').value !== before) clearLabSimulation();
+}
+
+/* A new level or severity reruns the pathway already on screen. A new pathway waits for Run. */
+function rerunLab() {
+  if (lab.sim || $('lab-run').disabled) runLabSimulation();
+}
+
+function setLabLevel(level) {
+  lab.level = level;
+  renderLabControls();
+  rerunLab();
+}
+
+async function runLabSimulation() {
+  const family = $('lab-family').value;
+  if (!family) return;
+  clearLabSimulation();
+  const revision = lab.simRevision;
+  const isCurrent = () => revision === lab.simRevision;
+  $('lab-run').disabled = true;
+  await guarded(async () => {
+    try {
+      const sim = await api('/api/lab/simulate', labContext({family_id: family, level: lab.level,
+        severity: $('lab-severity').valueAsNumber, seed: 42}));
+      if (!isCurrent()) return;
+      lab.sim = sim;
+      lab.proof = null;
+      lab.picks = Object.fromEntries(LAB_PICKS.map(([field]) => [field, new Set()]));
+      // A pathway with a diagnostic case has now shown its assumptions: cued practice.
+      if (state.byId.has(sim.family_id)) recordExposure('cards', sim.family_id);
+      labLocked(false);
+    } catch (error) {
+      if (!isCurrent() || error.status !== 409) throw error;
+      lab.sim = lab.proof = null;
+      labLocked(true);
+    }
+    renderLabSimulation();
+  }, isCurrent);
+  if (isCurrent()) $('lab-run').disabled = false;
+}
+
+function labSignals() {
+  const before = lab.sim.ground_truth.diagnostic_signals;
+  const after = (lab.proof && lab.proof.diagnostic_signals_after) || {};
+  return h('div', {class: 'lab-signals'}, Object.entries(before).map(([key, value]) => {
+    const moved = key in after && labNumber(after[key]) !== labNumber(value);
+    return h('div', {class: `lab-signal${moved ? ' moved' : ''}`}, h('code', null, key),
+      h('span', {'data-verbatim': true}, h('b', null, labNumber(value)),
+        moved ? [' → ', h('b', null, labNumber(after[key]))] : null));
+  }));
+}
+
+function renderLabSimulation() {
+  const sim = lab.sim;
+  $('lab-proof').replaceChildren();
+  if (!sim) {
+    $('lab-workbench').replaceChildren();
+    mount($('lab-telemetry'), h('div', {class: 'empty'},
+      'Choose a pathway and a mutation level, then run the simulation to see its telemetry.'));
+    return;
+  }
+  const truth = sim.ground_truth;
+  const scenario = lab.scenarios.find((row) => row.family_id === sim.family_id);
+  const metric = () => h('span', {class: 'footnote'}, dual(truth.metric_name_en, truth.metric_name_zh),
+    h('span', {'data-verbatim': true}, ` · ${truth.metric_unit}`));
+  const kpi = (label, value, extra) => h('div', {class: 'lab-kpi'},
+    h('span', {class: 'lab-kpi-label'}, label), h('b', {class: 'lab-kpi-value', 'data-verbatim': true}, labNumber(value)),
+    metric(), extra);
+  const band = truth.failure_severity_band;
+  mount($('lab-telemetry'),
+    h('div', {class: 'lab-run-head'},
+      h('h4', null, 'Live numerical telemetry'),
+      h('strong', null, scenario ? dual(scenario.title_en, scenario.title_zh) : sim.title),
+      h('span', {class: 'badge'}, LAB_LEVELS[sim.level]),
+      h('span', {class: 'badge synthetic', 'data-verbatim': true}, `seed ${sim.seed} · severity ${fmt2(sim.severity)}`)),
+    h('p', null, dual(sim.prompt_en, sim.prompt_zh)),
+    h('div', {class: 'lab-kpis'},
+      kpi('Textbook Naive Estimate', truth.textbook_naive_estimate),
+      kpi('Production Ground Truth', truth.production_ground_truth),
+      kpi('Failure Delta', truth.failure_delta, h('span', {class: `lab-band ${band}`},
+        icon(band === 'nominal' ? 'check' : 'alert'), LAB_BANDS[band] || humanize(band)))),
+    h('div', {class: 'stack-sm'},
+      h('h4', null, 'Diagnostic signals'),
+      h('div', {id: 'lab-signal-grid'}, labSignals()),
+      h('p', {class: 'footnote'}, 'Raw simulator telemetry for this seeded run. After a verified repair, each changed signal shows its value before and after.')),
+    h('div', {class: 'lab-assumption'},
+      h('h4', null, 'Textbook assumption and formula'),
+      h('p', null, dual(sim.textbook_assumption_en, sim.textbook_assumption_zh)),
+      h('code', {class: 'lab-formula'}, sim.textbook_formula_latex)));
+
+  const choices = ([field, candidates, legend]) => h('fieldset', {class: 'lab-choice'}, h('legend', null, legend),
+    sim[candidates].map((option) => h('label', {class: 'lab-check'},
+      h('input', {type: 'checkbox', onchange: (event) => {
+        if (event.target.checked) lab.picks[field].add(option.id); else lab.picks[field].delete(option.id);
+        clearLabProof();
+      }}),
+      dual(option.label_en, option.label_zh))));
+  mount($('lab-workbench'),
+    h('h4', null, 'Diagnosis and counterfactual repair workbench'),
+    h('div', {class: 'lab-choices'}, LAB_PICKS.map(choices)),
+    h('div', {class: 'button-row'},
+      h('span', {class: 'filter-label', id: 'lab-action-label'}, 'Action'),
+      h('div', {class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'lab-action-label'},
+        Object.entries(LAB_ACTIONS).map(([value, label]) => h('label', null,
+          h('input', {type: 'radio', name: 'lab-action', checked: lab.action === value, onchange: () => {
+            lab.action = value;
+            clearLabProof();
+          }}),
+          h('span', null, label)))),
+      h('button', {type: 'button', id: 'lab-verify', class: 'btn primary', onclick: verifyLabRepair},
+        'Verify Repair in Live Simulator')),
+    h('p', {class: 'footnote'},
+      'Auto intervenes only when you select an intervention. The selected interventions are replayed on the same random draws, so the change in error is the effect of your repair alone.'));
+}
+
+function clearLabProof() {
+  lab.proofRevision++;
+  if (!lab.proof) return;
+  lab.proof = null;
+  renderLabProof();
+}
+
+async function verifyLabRepair() {
+  const sim = lab.sim;
+  if (!sim) return;
+  const [simRevision, proofRevision] = [lab.simRevision, ++lab.proofRevision];
+  const isCurrent = () => simRevision === lab.simRevision && proofRevision === lab.proofRevision;
+  $('lab-verify').disabled = true;
+  await guarded(async () => {
+    try {
+      const proof = await api('/api/lab/evaluate', labContext({
+        family_id: sim.family_id, level: sim.level, severity: sim.severity, seed: sim.seed,
+        action_decision: lab.action,
+        ...Object.fromEntries(LAB_PICKS.map(([field]) => [field, [...lab.picks[field]]]))}));
+      if (!isCurrent()) return;
+      lab.proof = proof;
+      labLocked(false);
+      renderLabProof();
+    } catch (error) {
+      if (!isCurrent() || error.status !== 409) throw error;
+      labLocked(true);
+    }
+  }, isCurrent);
+  if (simRevision === lab.simRevision) $('lab-verify').disabled = false;
+}
+
+function renderLabProof() {
+  mount($('lab-signal-grid'), labSignals());
+  const proof = lab.proof;
+  if (!proof) {
+    $('lab-proof').replaceChildren();
+    return;
+  }
+  const untouched = proof.expected_action === 'apply_baseline';
+  const verdict = proof.false_alarm
+    ? h('span', {class: 'badge warn'}, icon('alert'), 'False alarm: no assumption was violated in this run')
+    : untouched ? h('span', {class: 'badge good'}, icon('check'), 'Baseline kept: no assumption was violated in this run')
+      : proof.intervention_repaired ? h('span', {class: 'badge good'}, icon('check'), 'Repair verified on this run')
+        : h('span', {class: 'badge'}, 'Error not yet repaired');
+  const cell = (label, value) => h('div', null, h('span', {class: 'lab-kpi-label'}, label),
+    h('b', {class: 'lab-kpi-value', 'data-verbatim': true}, value));
+  const total = proof.total_process_reward;
+  mount($('lab-proof'),
+    h('div', {class: 'lab-proof-card'},
+      h('div', {class: 'card-head'}, h('h4', null, 'Executable repair proof'), verdict),
+      h('div', {class: 'lab-before-after'},
+        cell('Error Before', labNumber(proof.error_before)), icon('arrow'),
+        cell('Error After', labNumber(proof.error_after)), cell('Repair ratio', fmt2(proof.repair_ratio))),
+      labMeter(proof.repair_ratio, 'Repair ratio', 0),
+      h('p', null, dual(proof.feedback_en, proof.feedback_zh)),
+      h('p', {class: 'footnote'}, dual(proof.explanation_en, proof.explanation_zh))),
+    h('div', {class: 'lab-proof-card'},
+      h('div', {class: 'card-head'}, h('h4', null, 'Four-dimension process reward'),
+        h('span', {class: 'badge synthetic'}, 'Scores one simulated run, not a person')),
+      Object.entries(LAB_REWARDS).map(([key, [label, weight]]) => h('div', {class: 'lab-meter-row'},
+        h('span', null, label, h('span', {class: 'muted', 'data-verbatim': true}, ` × ${fmt2(weight)}`)),
+        labMeter(proof.process_rewards[key], label, 0), figure(fmt2(proof.process_rewards[key])))),
+      h('div', {class: 'lab-meter-row total'}, h('span', null, 'Total PRV score'),
+        labMeter(total, 'Total PRV score', 0), figure(fmt2(total))),
+      h('p', {class: 'footnote'}, 'The total is the weighted sum of the four dimensions, each from 0 to 1.')));
+}
+
+/* ---- sequential EVSI belief lab ---- */
+
+const labRatio = (value) => `${value.toFixed(2)}x`;
+
+function buildLabEvsi() {
+  mount($('lab-evsi'),
+    h('div', {class: 'lab-evsi-top'},
+      h('div', {class: 'stack-sm'},
+        h('h4', null, 'Posterior belief over three latent gaps'),
+        h('div', {id: 'lab-belief', class: 'stack-sm'}),
+        h('p', {id: 'lab-trail', class: 'chips'})),
+      h('div', {class: 'stack-sm'},
+        h('div', {class: 'lab-kpi'}, h('span', {class: 'lab-kpi-label'}, 'Shannon entropy (bits)'),
+          h('b', {class: 'lab-kpi-value', id: 'lab-entropy', 'data-verbatim': true}, '—')),
+        h('div', {class: 'slider-row'},
+          h('label', {for: 'lab-asymmetry'}, 'Loss asymmetry'),
+          h('input', {type: 'range', id: 'lab-asymmetry', min: 1, max: 3, step: 0.25, value: lab.asymmetry,
+            oninput: (event) => { $('lab-asymmetry-out').textContent = labRatio(event.target.valueAsNumber); },
+            onchange: (event) => {
+              lab.asymmetry = event.target.valueAsNumber;
+              guarded(() => stepLabEvsi());
+            }}),
+          h('output', {id: 'lab-asymmetry-out', for: 'lab-asymmetry', 'data-verbatim': true}, labRatio(lab.asymmetry))),
+        h('p', {id: 'lab-penalties', class: 'footnote'}))),
+    h('div', {id: 'lab-decisions', class: 'stack'}),
+    h('div', {class: 'lab-probe-row'},
+      h('label', {for: 'lab-probe'}, 'Probe to answer'),
+      h('select', {id: 'lab-probe', class: 'lab-select', onchange: renderLabProbeChance}),
+      h('span', {id: 'lab-probe-chance', class: 'footnote'})),
+    h('div', {class: 'button-row'},
+      h('button', {type: 'button', class: 'btn primary', id: 'lab-pass', onclick: () => answerLabProbe('pass')}, 'Simulate Probe Pass'),
+      h('button', {type: 'button', class: 'btn', id: 'lab-fail', onclick: () => answerLabProbe('fail')}, 'Simulate Probe Fail'),
+      h('button', {type: 'button', class: 'btn', id: 'lab-reset', onclick: () => {
+        lab.trail = [];
+        guarded(() => stepLabEvsi());
+      }}, 'Reset Posterior')),
+    h('p', {class: 'footnote'},
+      'Pass probabilities, probe costs, and losses are design assumptions you can inspect in the source. They are not estimated from learners, and no action is credited with a learning effect.'));
+}
+
+/* One stateless turn. The server rebuilds the posterior from the design prior and the answers so far. */
+async function stepLabEvsi(probe, outcome) {
+  const revision = ++lab.evsiRevision;
+  const body = {history: lab.trail.map(({probe_id, outcome: answered}) => ({probe_id, outcome: answered})),
+    depth: 2, asymmetry_ratio: lab.asymmetry, ui_language: state.uiLanguage};
+  if (probe) Object.assign(body, {last_probe_id: probe, last_outcome: outcome});
+  for (const id of ['lab-pass', 'lab-fail', 'lab-reset']) $(id).disabled = true;
+  try {
+    const step = await api('/api/lab/evsi-step', body);
+    if (revision !== lab.evsiRevision) return;
+    const previous = lab.step && lab.step.belief;
+    lab.step = step;
+    lab.trail = step.history.map(({probe_id, outcome: answered}) => ({probe_id, outcome: answered}));
+    for (const design of step.available_probes) lab.probes.set(design.id, design);
+    renderLabEvsi(previous);
+  } finally {
+    if (revision === lab.evsiRevision) {
+      $('lab-reset').disabled = false;
+      $('lab-pass').disabled = $('lab-fail').disabled = !(lab.step && lab.step.available_probes.length);
+    }
+  }
+}
+
+function answerLabProbe(outcome) {
+  const probe = $('lab-probe').value;
+  if (probe) guarded(() => stepLabEvsi(probe, outcome));
+}
+
+function labDecisionName(id) {
+  const probe = lab.probes.get(id);
+  return probe ? dual(probe.label_en, probe.label_zh) : h('span', null, LABELS[id] || humanize(id));
+}
+
+function renderLabProbeChance() {
+  const row = lab.step && lab.step.entropy_recommendation.probe_rankings.find((r) => r.probe_id === $('lab-probe').value);
+  mount($('lab-probe-chance'), row ? [h('span', null, 'Chance of a pass under the current belief'), ' ', figure(fmt2(row.p_pass)),
+    ' · ', h('span', null, 'Probe cost'), ' ', figure(fmt2(row.cost))] : null);
+}
+
+function renderLabEvsi(previous) {
+  const step = lab.step;
+  const evsi = step.evsi_recommendation;
+  const entropy = step.entropy_recommendation;
+  mount($('lab-belief'), Object.entries(LAB_STATES).map(([key, label]) => h('div', {class: 'lab-meter-row'},
+    h('span', null, label), labMeter(step.belief[key], label, previous ? previous[key] : null),
+    figure(fmt3(step.belief[key])))));
+  $('lab-entropy').textContent = fmt3(step.entropy_bits);
+  mount($('lab-trail'), lab.trail.length
+    ? lab.trail.map((turn, index) => h('span', {class: 'chip'}, `${index + 1}. `, labDecisionName(turn.probe_id), ' · ',
+      h('span', null, turn.outcome === 'pass' ? 'Pass' : 'Fail')))
+    : h('span', {class: 'footnote'}, 'No probe answered yet. The bars show the design prior.'));
+  // The penalty of a wrong action under each true state, read off the loss matrix in use.
+  const penalties = Object.keys(LAB_STATES).map((_, index) => Math.max(...Object.values(step.loss_matrix).map((row) => row[index])));
+  mount($('lab-penalties'), h('span', null, 'Penalty for a wrong action'), ': ',
+    Object.values(LAB_STATES).map((label, index) => [index ? ' · ' : '', h('span', null, label), ' ', figure(fmt2(penalties[index]))]));
+
+  const card = (title, tone, recommendation, metrics) => {
+    const probing = recommendation.decision_type === 'probe';
+    return h('section', {class: `lab-policy ${tone}`},
+      h('h4', null, title),
+      h('div', {class: 'lab-decision'},
+        h('span', {class: `badge${probing ? ' accent' : ''}`}, icon(probing ? 'search' : 'arrow'), probing ? 'Ask a probe' : 'Stop and act'),
+        h('strong', null, labDecisionName(recommendation.decision))),
+      h('dl', {class: 'lab-metrics'}, metrics.map(([name, value]) => [h('dt', null, name), h('dd', {'data-verbatim': true}, value)])));
+  };
+  const gain = entropy.probe_rankings[0];
+  mount($('lab-decisions'),
+    h('div', {class: 'split'},
+      card('Loss-Aware 2-Step EVSI', 'evsi', evsi, [
+        ['Expected loss if acting now', fmt3(evsi.terminal_risk_now)],
+        ['Expected total risk on the chosen path', fmt3(evsi.expected_total_risk)],
+        ['Net value of the best probe after its cost', signed3(evsi.net_value_of_probing)]]),
+      card('Shannon Entropy Greedy', 'entropy', entropy, [
+        ['Entropy now (bits)', fmt3(entropy.entropy_bits)],
+        ['Stopping threshold (bits)', fmt2(entropy.entropy_threshold_bits)],
+        ['Largest expected information gain (bits)', gain ? fmt3(gain.shannon_eig) : '—']])),
+    step.policies_disagree
+      ? h('div', {class: 'notice lab-disagree', role: 'status'},
+        h('strong', null, icon('alert'), 'Policy disagreement'),
+        dual(step.disagreement_rationale_en, step.disagreement_rationale_zh))
+      : h('div', {class: 'notice'}, h('strong', null, 'The two policies agree at this belief'),
+        dual(step.disagreement_rationale_en, step.disagreement_rationale_zh)));
+
+  const select = $('lab-probe');
+  const suggested = [evsi, entropy].find((r) => r.decision_type === 'probe');
+  mount(select, step.available_probes.map((design) =>
+    h('option', {value: design.id, 'data-alternate': design.label_zh}, design.label_en)));
+  if (step.available_probes.length) select.value = suggested ? suggested.decision : step.available_probes[0].id;
+  select.disabled = !step.available_probes.length;
+  renderLabProbeChance();
+}
+
+/* ---- reproducible ablation summary ---- */
+
+function labInterval([low, high]) {
+  return `[${signed3(low)}, ${signed3(high)}]`;
+}
+
+function renderLabSummary() {
+  const summary = lab.summary;
+  const bench = summary.counterfactual_benchmark;
+  const evsi = summary.sequential_evsi_ablation;
+  const stress = evsi.misspecification_stress_test;
+  const agents = Object.keys(LAB_POLICIES).filter((key) => bench.agents[key]);
+  const ours = evsi.policies.evsi_2step_lookahead;
+  const tuned = evsi.paired_comparisons.evsi_2step_lookahead_vs_entropy_greedy_tuned;
+  const policyName = (key) => LAB_EVSI_POLICIES[key] || humanize(key);
+  const episodes = evsi.episodes.toLocaleString('en-US');
+  $('lab-provenance').textContent = summary.provenance;
+
+  const tile = (label, value, ...notes) => h('div', {class: 'lab-kpi'}, h('span', {class: 'lab-kpi-label'}, label),
+    h('b', {class: 'lab-kpi-value', 'data-verbatim': true}, value), notes.map((note) => h('span', {class: 'footnote'}, note)));
+  const noted = (label, value) => [h('span', null, label), ' ', h('span', {'data-verbatim': true}, value)];
+  const tiles = h('div', {class: 'lab-kpis four'},
+    tile('Executable simulator tasks', String(bench.task_count),
+      noted('Pathways × levels', `${bench.pathway_count} × ${bench.task_count / bench.pathway_count}`),
+      noted('Seed and severity', `${bench.seed} · ${fmt2(bench.severity)}`)),
+    tile('Mutated score · DeltaTransfer reference policy', fmt3(bench.agents.delta_transfer_neurosymbolic.mean_mutated_score),
+      noted('Textbook reference policy', fmt3(bench.agents.textbook_baseline.mean_mutated_score))),
+    tile('Paired synthetic episodes', episodes,
+      noted('Seeds', String(evsi.seeds.length)), noted('Probes allowed per episode', String(evsi.max_probes))),
+    tile('Mean total risk · 2-step EVSI', fmt3(ours.mean_total_risk),
+      noted('95% interval', `[${fmt3(ours.total_risk_ci95[0])}, ${fmt3(ours.total_risk_ci95[1])}]`),
+      noted('Paired difference from tuned entropy', `${signed3(tuned.mean_risk_difference)} ${labInterval(tuned.paired_bootstrap_ci95)}`)));
+
+  const unit = {min: 0, max: 1, ticks: [0, 0.25, 0.5, 0.75, 1]};
+  const scoreRows = (field, measure) => agents.map((key, index) => {
+    const value = bench.agents[key][field];
+    return {
+      name: LAB_POLICIES[key],
+      label: [h('span', {class: 'lab-series'}, h('span', {class: `swatch bar ${LAB_SERIES[index]}`}), h('b', null, LAB_POLICIES[key]))],
+      aria: `${LAB_POLICIES[key]}. ${measure} ${fmt3(value)}.`,
+      plot: {bars: [{from: 0, to: value, tone: LAB_SERIES[index]}]},
+      values: [h('span', null, figure(fmt3(value)))],
+      tip: [{tone: LAB_SERIES[index], value: fmt3(value), label: measure}],
+    };
+  });
+  const benchChart = chartFigure({
+    title: `DeltaTransfer-Bench · four reference policies on ${bench.task_count} simulator tasks`,
+    badge: h('span', {class: 'badge synthetic', 'data-verbatim': true}, bench.provenance),
+    subtitle: 'Scripted reference policies that read simulator telemetry. They are not learners or language models. Higher is better on both measures.',
+    scale: unit, axisTitle: 'Score (0 to 1)',
+    legend: agents.map((key, index) => h('span', null, h('span', {class: `swatch bar ${LAB_SERIES[index]}`}), LAB_POLICIES[key])),
+    rows: [
+      {divider: 'Mutated score · mean process reward on L1 and L2 tasks'},
+      ...scoreRows('mean_mutated_score', 'Mutated score'),
+      {divider: 'L3 specificity · share of null controls left unchanged'},
+      ...scoreRows('L3_specificity', 'L3 specificity')],
+  });
+  const benchTable = h('details', null, h('summary', null, 'Table view · all benchmark columns'),
+    h('div', {class: 'table-wrap'}, h('table', null,
+      h('thead', null, h('tr', null, h('th', null, 'Reference policy'),
+        ['L0 clean', 'L1 single', 'L2 compound', 'Mutated score [95% interval]', 'L3 specificity', 'Gap L0 − mutated',
+          'Abduction F1', 'Repair rate'].map((head) => h('th', {class: 'num'}, head)))),
+      h('tbody', null, agents.map((key) => {
+        const row = bench.agents[key];
+        const [low, high] = row.pathway_bootstrap_ci95.mean_mutated_score;
+        return h('tr', null, h('td', null, LAB_POLICIES[key]),
+          [fmt3(row.L0_score), fmt3(row.L1_score), fmt3(row.L2_score),
+            `${fmt3(row.mean_mutated_score)} [${fmt3(low)}, ${fmt3(high)}]`, fmt3(row.L3_specificity),
+            signed3(row.delta_cf), fmt3(row.abduction_f1), fmt3(row.intervention_repair_rate)]
+            .map((text) => h('td', {class: 'num', 'data-verbatim': true}, text)));
+      })))),
+    h('p', {class: 'footnote'}, 'Intervals resample the pathways and describe variation across pathways on this synthetic battery.'));
+
+  const ranked = evsi.policies_ranked_by_mean_total_risk;
+  const ceiling = Math.max(1, Math.ceil(Math.max(...ranked.map((key) => evsi.policies[key].total_risk_ci95[1])) * 4) / 4);
+  const riskScale = {min: 0, max: ceiling, ticks: Array.from({length: ceiling * 4 + 1}, (_, index) => index / 4)};
+  const riskChart = chartFigure({
+    title: `Sequential EVSI ablation · mean total risk over ${episodes} paired episodes`,
+    badge: h('span', {class: 'badge synthetic', 'data-verbatim': true}, evsi.provenance),
+    subtitle: 'Total risk is the terminal decision loss plus probe cost. Lower is better. Whiskers are 95% bootstrap intervals over simulated learners.',
+    scale: riskScale, axisTitle: 'Mean total risk (loss units)',
+    rows: ranked.map((key) => {
+      const row = evsi.policies[key];
+      const [low, high] = row.total_risk_ci95;
+      return {
+        name: policyName(key),
+        label: [h('b', null, policyName(key))],
+        aria: `${policyName(key)}. Mean total risk ${fmt3(row.mean_total_risk)}, 95% interval ${fmt3(low)} to ${fmt3(high)}.`,
+        plot: {bars: [{from: 0, to: row.mean_total_risk, tone: 'on'}],
+          marks: [{value: row.mean_total_risk, interval: [low, high], y: '50%', tone: 'ink', dot: false}]},
+        values: [h('span', {'data-verbatim': true}, h('b', null, fmt3(row.mean_total_risk)), ` [${fmt3(low)}, ${fmt3(high)}]`),
+          h('span', null, h('span', null, 'Probes used'), ' ', h('span', {'data-verbatim': true}, fmt2(row.mean_probes_used)))],
+        tip: [{tone: 'near', value: fmt3(row.mean_total_risk), label: 'Mean total risk'},
+          {value: fmt3(row.mean_terminal_loss), label: 'Terminal decision loss'},
+          {value: fmt3(row.mean_probe_cost), label: 'Probe cost'},
+          {value: fmt3(row.misdiagnosis_rate), label: 'Misdiagnosis rate'}],
+      };
+    }),
+  });
+  const pairedTable = h('div', {class: 'table-wrap'}, h('table', null,
+    h('caption', {class: 'footnote lab-caption'},
+      'Paired comparisons on the same simulated learners: 2-step EVSI minus the named policy. A negative difference favors 2-step EVSI.'),
+    h('thead', null, h('tr', null, h('th', null, 'Compared with'), h('th', {class: 'num'}, 'Mean risk difference [95% interval]'),
+      h('th', {class: 'num'}, 'Probes saved'), h('th', null, 'Reading'))),
+    h('tbody', null, Object.entries(evsi.paired_comparisons).map(([name, row]) => {
+      const [low, high] = row.paired_bootstrap_ci95;
+      return h('tr', null, h('td', null, policyName(name.replace('evsi_2step_lookahead_vs_', ''))),
+        h('td', {class: 'num', 'data-verbatim': true}, `${signed3(row.mean_risk_difference)} ${labInterval([low, high])}`),
+        h('td', {class: 'num', 'data-verbatim': true}, signed2(row.probes_saved)),
+        h('td', null, low <= 0 && high >= 0 ? 'Interval includes zero: not separated'
+          : high < 0 ? 'Interval below zero: lower risk for 2-step EVSI' : 'Interval above zero: higher risk for 2-step EVSI'));
+    }))));
+
+  const stressPolicies = Object.keys(stress.true_model_exact_expected_total_risk);
+  const stressTable = h('div', {class: 'table-wrap'}, h('table', null,
+    h('caption', {class: 'footnote lab-caption'},
+      'Misspecification stress test: exact expected total risk when simulated learners depart from the model every policy plans with. The lowest value in each row is bold.'),
+    h('thead', null, h('tr', null, h('th', {class: 'num'}, 'Model shift'),
+      stressPolicies.map((key) => h('th', {class: 'num'}, policyName(key))),
+      h('th', {class: 'num'}, 'Regret of 2-step EVSI from the wrong model'))),
+    h('tbody', null, stress.shifts.map((shift, index) => {
+      const values = stressPolicies.map((key) => stress.true_model_exact_expected_total_risk[key][index]);
+      const lowest = Math.min(...values);
+      return h('tr', null, h('td', {class: 'num', 'data-verbatim': true}, fmt2(shift)),
+        values.map((value) => h('td', {class: 'num', 'data-verbatim': true}, value === lowest ? h('b', null, fmt3(value)) : fmt3(value))),
+        h('td', {class: 'num', 'data-verbatim': true}, fmt3(stress.evsi_2step_lookahead_misspecification_regret[index])));
+    }))));
+
+  mount($('lab-ablation'),
+    h('p', {class: 'card-lead'}, summary.epistemic_notice),
+    tiles, benchChart, benchTable, riskChart, pairedTable, stressTable,
+    h('details', null, h('summary', null, 'Method limits'),
+      h('ul', {class: 'lab-limits'}, evsi.limitations.map((item) => h('li', null, item)),
+        h('li', null, stress.perturbation_definition))),
+    h('p', {class: 'footnote'}, h('span', null, 'Reproduce with'), ' ', h('code', null, 'python -m eval.run_conference_ablation'),
+      ' · ', h('span', null, 'Summary source'), ' ', h('code', null, summary.source)));
+}
+
+async function loadLabSummary() {
+  lab.summary = await api('/api/lab/benchmark-summary');
+  renderLabSummary();
+}
+
+async function loadLabCatalog() {
+  lab.scenarios = (await api('/api/lab/scenarios')).scenarios;
+  renderLabControls();
+  await runLabSimulation();
+}
+
+function wireLab() {
+  lab.wired = true;
+  buildLabEvsi();
+  renderLabSimulation();
+  $('lab-run').addEventListener('click', runLabSimulation);
+  $('lab-family').addEventListener('change', clearLabSimulation);
+  $('lab-severity').addEventListener('input', (event) => {
+    $('lab-severity-out').textContent = fmt2(event.target.valueAsNumber);
+  });
+  $('lab-severity').addEventListener('change', rerunLab);
+}
+
+/* First visit to the lab view: request the catalog, one simulation, the prior, and the summary. */
+async function openLab() {
+  if (lab.opened) return;
+  lab.opened = true;
+  if (!lab.wired) wireLab();
+  await guarded(async () => {
+    try {
+      await Promise.all([loadLabCatalog(), stepLabEvsi(), loadLabSummary()]);
+    } catch (error) {
+      lab.opened = false; // Returning to the view tries again.
+      throw error;
+    }
   });
 }
 

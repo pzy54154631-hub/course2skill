@@ -11,7 +11,10 @@ from pydantic import ValidationError
 from . import __version__, services
 from .graph_engine import DATA_ROOT
 from .llm_client import LLMClient, ProviderError
-from .schemas import ArtifactRequest, DebriefRequest, Discipline, RoleplayRequest, SlideDeckRequest, SlideDeckRefineRequest
+from .schemas import (
+    ArtifactRequest, DebriefRequest, Discipline, LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest,
+    RoleplayRequest, SlideDeckRequest, SlideDeckRefineRequest,
+)
 
 WEB_ROOT = DATA_ROOT / "web"
 
@@ -215,6 +218,31 @@ def delete_agent_workflow(workflow_id: str, http: Request, response: Response):
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return {"deleted": workflow_id}
+
+
+@app.get("/api/lab/scenarios")
+def lab_scenarios(discipline: Discipline | None = None):
+    return services.lab_scenarios(discipline)
+
+
+@app.post("/api/lab/simulate")
+def lab_simulate(request: LabSimulateRequest, http: Request, response: Response):
+    return _run(services.lab_simulate, request, _coach_session(http, response))
+
+
+@app.post("/api/lab/evaluate")
+def lab_evaluate(request: LabEvaluateRequest, http: Request, response: Response):
+    return _run(services.lab_evaluate, request, _coach_session(http, response))
+
+
+@app.post("/api/lab/evsi-step")
+def lab_evsi_step(request: LabEVSIStepRequest):
+    return _run(services.lab_evsi_step, request)
+
+
+@app.get("/api/lab/benchmark-summary")
+def lab_benchmark_summary():
+    return services.lab_benchmark_summary()
 
 
 @app.post("/api/comm/coach")

@@ -76,6 +76,66 @@ class SlideDeckRefineRequest(StrictModel):
     battery_id: Text | None = None
 
 
+LabLevel = Literal["L0", "L1", "L2", "L3"]
+LabChoice = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class LabSimulateRequest(StrictModel):
+    """One seeded run of a counterfactual pathway simulator."""
+    family_id: Text = Field(max_length=100)
+    level: LabLevel = "L1"
+    severity: float = Field(1.0, ge=0.25, le=2.0)
+    seed: int = Field(42, ge=0, le=100000)
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+    battery_id: Text | None = None
+
+
+class LabEvaluateRequest(StrictModel):
+    """A diagnosis and repair to replay on the same seeded run."""
+    family_id: Text = Field(max_length=100)
+    level: LabLevel
+    detected_violations: list[LabChoice] = Field(max_length=16)
+    proposed_interventions: list[LabChoice] = Field(max_length=16)
+    verification_checks: list[LabChoice] = Field(max_length=16)
+    action_decision: Literal["auto", "apply_baseline", "intervene"] = "auto"
+    concept_identified: str | None = Field(default=None, max_length=100)
+    severity: float = Field(1.0, ge=0.25, le=2.0)
+    seed: int = Field(42, ge=0, le=100000)
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+    battery_id: Text | None = None
+
+
+LabState = Literal["concept_gap", "assumption_transfer_gap", "external_tooling_gap"]
+Probability = Annotated[float, Field(ge=0, le=1)]
+
+
+class LabProbeTurn(StrictModel):
+    probe_id: LabChoice
+    outcome: Literal["pass", "fail"]
+    # The client can replay a complete turn returned by the server.
+    step: int | None = None
+    outcome_probability: Probability | None = None
+    belief_after: dict[LabState, Probability] | None = None
+    entropy_bits_after: float | None = None
+
+
+class LabEVSIStepRequest(StrictModel):
+    """One stateless turn of the sequential probe selector."""
+    belief: dict[LabState, Probability] | None = Field(
+        default=None, description="Belief after `history`, keyed by latent state. Omit to update "
+                                  "the default prior through `history`.")
+    history: list[LabProbeTurn] = Field(
+        default_factory=list, max_length=10,
+        description="Answered probes in order, each with probe_id and a pass or fail outcome.")
+    last_probe_id: str | None = Field(default=None, max_length=100)
+    last_outcome: Literal["pass", "fail"] | None = None
+    depth: int = Field(2, ge=1, le=2)
+    asymmetry_ratio: float | None = Field(
+        1.5, ge=1.0, le=4.0,
+        description="Loss asymmetry of the one-parameter family. Null selects the default loss matrix.")
+    ui_language: Literal["en-US", "zh-CN"] = "en-US"
+
+
 class DebriefRequest(StrictModel):
     workflow_id: Text | None = Field(default=None, max_length=80)
     family_id: Text

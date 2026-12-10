@@ -14,7 +14,9 @@ from pydantic import ValidationError
 
 from . import __version__, services
 from .llm_client import LLMClient
-from .schemas import ArtifactRequest, RoleplayRequest
+from .schemas import (
+    ArtifactRequest, LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest, RoleplayRequest,
+)
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = (
@@ -109,7 +111,25 @@ def career_tools():
                 ArtifactRequest, lambda req: services.agent_artifact(req, owner, LLMClient.configured)),
             "stakeholder_mock_interview": _modeled(
                 "Rehearse a stakeholder interview. Send the public scenario, persona, new response and prior turns.",
-                RoleplayRequest, lambda req: services.agent_roleplay(req, owner, LLMClient.configured))}
+                RoleplayRequest, lambda req: services.agent_roleplay(req, owner, LLMClient.configured)),
+            "simulate_counterfactual_scenario": _modeled(
+                "Run one of the 48 executable DeltaTransfer-Bench micro-sandboxes: 12 pathways across "
+                "five majors at level L0 (clean textbook), L1 (single violation), L2 (compound failure) "
+                "or L3 (null control), with an adjustable severity. Returns the simulator telemetry, the "
+                "naive estimate against its reference, and the candidate violations, interventions and "
+                "checks. Figures are simulator output, not learner or hiring outcomes.",
+                LabSimulateRequest, lambda req: services.lab_simulate(req, owner)),
+            "verify_counterfactual_diagnosis": _modeled(
+                "Replay a proposed intervention on the same seeded simulator run. Returns error_before, "
+                "error_after, repair_ratio, false_alarm, and the four-dimension process reward vector "
+                "(concept selection, assumption abduction, intervention repair, executable verification).",
+                LabEvaluateRequest, lambda req: services.lab_evaluate(req, owner)),
+            "run_sequential_evsi_step": _modeled(
+                "Advance the sequential Bayesian posterior over concept_gap, assumption_transfer_gap and "
+                "external_tooling_gap by one pass or fail probe outcome, then compare the loss-aware "
+                "two-step EVSI recommendation with the Shannon entropy-greedy one. Pass probabilities, "
+                "probe costs and losses are design assumptions, not learner estimates.",
+                LabEVSIStepRequest, services.lab_evsi_step)}
 
 
 def _error(request_id, code: int, message: str) -> dict:
@@ -122,7 +142,10 @@ def _tool_result(payload: dict, *, failed: bool = False) -> dict:
 
 
 def _call_tool(request_id, params: dict, catalog) -> dict:
-    tool = catalog.get(params.get("name"))
+    name = params.get("name")
+    if not isinstance(name, str):
+        return _error(request_id, INVALID_PARAMS, "Tool name must be a string")
+    tool = catalog.get(name)
     arguments = params.get("arguments", {})
     if tool is None:
         return _error(request_id, INVALID_PARAMS, "Unknown tool")

@@ -12,12 +12,13 @@ import threading
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Literal
 
 from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import Field, StrictBool, ValidationError, model_validator
 
-from . import career_graph, coach_agent, slide_deck
+from . import active_evsi, career_graph, coach_agent, counterfactual_lab, slide_deck
 from .career_graph import engine
 from .comm_coach import AUTHORIZATION_NOTICE, CORE, coach, load_overlay
 from .drill_engine import OBSERVATIONS, DrillSession
@@ -27,6 +28,7 @@ from .llm_client import ProviderError
 from .schemas import (
     Context, DiagnosticBatteryOrder, PublicConceptHandoff, RandomizedAssignment, StrictModel, Text,
     TransferResponseEvent, DebriefRequest, ArtifactRequest, Discipline, SlideDeckRequest, SlideDeckRefineRequest,
+    LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest,
 )
 from .transfer_models import PFA, battery_schedule, observed_battery_gap
 from .workflow_memory import WorkflowMemory, export_skill_markdown
@@ -1016,6 +1018,175 @@ def intl_overlay() -> dict:
             "scope": "Communication and planning support only. Technical standards are unchanged.",
             "recruiting_calendar_radar": rendered["calendar"],
             "communication_drills": rendered["communication_drills"]}
+
+
+# ---------------------------------------------------------------- counterfactual lab
+
+ABLATION_REPORT = DATA_ROOT / "eval/reports/conference_ablation.json"
+ABLATION_PROVENANCE = "synthetic_ablation_and_executable_simulator"
+ABLATION_NOTICE = ("All figures come from deterministic executable simulators and simulated learners. "
+                   "No human learner outcomes or employment forecasts are measured or implied.")
+
+
+def lab_scenarios(discipline: Discipline | None = None) -> dict:
+    """The simulator catalog: one entry per pathway with its candidate choices."""
+    scenarios = counterfactual_lab.list_scenarios(None if discipline == "all" else discipline)
+    return {"provenance": counterfactual_lab.PROVENANCE, "levels": counterfactual_lab.LEVEL_METADATA,
+            "task_count": len(scenarios) * len(counterfactual_lab.LEVELS), "scenarios": scenarios}
+
+
+def _lab_scenario(family_id: str) -> dict:
+    try:
+        return counterfactual_lab.get_scenario(family_id)
+    except ValueError:  # The engine's message repeats the submitted ID.
+        raise ValueError("Unknown counterfactual pathway") from None
+
+
+def _check_lab_lock(family_id, owner, battery_id):
+    """A lab run names a pathway's assumptions, violations and repairs.
+
+    It waits while the session, or the battery named in the request, still has an
+    uncommitted diagnostic item or an unscored case on the same pathway.
+    """
+    with _STORE.lock:
+        supplied = _STORE.battery(battery_id) if battery_id else None
+        for battery in _STORE.batteries.values():
+            if not battery.coach_active or not (
+                    battery is supplied or (owner and battery.coach_owner == owner)):
+                continue
+            if len(battery.commitments) < len(battery.schedule) or any(
+                    pair not in battery.scored and engine().pairs[pair]["skill_family"] == family_id
+                    for pair in battery.pair_ids):
+                raise DebriefLocked()
+
+
+def _release_lab(result, family_id, owner, battery_id):
+    """Check the lock at release and record the exposure against later Far commitments."""
+    with _STORE.lock:
+        _check_lab_lock(family_id, owner, battery_id)
+        session = _STORE.coach_sessions.get(owner)
+        if session is not None:
+            session.debrief_families.add(family_id)
+    return result
+
+
+def lab_simulate(request: LabSimulateRequest, owner: str | None = None) -> dict:
+    """Run one seeded pathway simulation and return its telemetry and candidate choices."""
+    _lab_scenario(request.family_id)
+    result = counterfactual_lab.simulate_scenario(
+        request.family_id, request.level, severity=request.severity, seed=request.seed,
+        ui_language=request.ui_language)
+    public = _pick(result, "provenance", "family_id", "discipline", "level", "level_label",
+                   "severity", "seed", "title", "prompt_en", "prompt_zh", "textbook_assumption_en",
+                   "textbook_assumption_zh", "textbook_formula_latex", "candidate_violations",
+                   "candidate_interventions", "candidate_verifications")
+    public["ground_truth"] = _pick(result["ground_truth"], "metric_name_en", "metric_name_zh",
+                                   "metric_unit", "textbook_naive_estimate", "production_ground_truth",
+                                   "failure_delta", "failure_severity_band", "diagnostic_signals")
+    return _release_lab(public, request.family_id, owner, request.battery_id)
+
+
+def lab_evaluate(request: LabEvaluateRequest, owner: str | None = None) -> dict:
+    """Replay the proposed repair on the same seeded run and score the four process dimensions."""
+    scenario = _lab_scenario(request.family_id)
+    for chosen, candidates in ((request.detected_violations, "available_violations"),
+                               (request.proposed_interventions, "available_interventions"),
+                               (request.verification_checks, "verification_metrics")):
+        if not set(chosen) <= {option["id"] for option in scenario[candidates]}:
+            raise ValueError("Choose violations, interventions and checks from this pathway's candidates")
+    result = counterfactual_lab.evaluate_counterfactual_response(
+        request.family_id, request.level, detected_violations=request.detected_violations,
+        proposed_interventions=request.proposed_interventions,
+        verification_checks=request.verification_checks, action_decision=request.action_decision,
+        concept_identified=request.concept_identified, severity=request.severity, seed=request.seed,
+        ui_language=request.ui_language, include_reference=True)
+    return _release_lab(result, request.family_id, owner, request.battery_id)
+
+
+def lab_evsi_step(request: LabEVSIStepRequest) -> dict:
+    """Advance the three-state posterior one turn and compare the two probe policies."""
+    history = [{"step": i, "probe_id": turn.probe_id, "outcome": turn.outcome}
+               for i, turn in enumerate(request.history, start=1)]
+    matrix = (active_evsi.DEFAULT_LOSS_MATRIX if request.asymmetry_ratio is None
+              else active_evsi.asymmetric_loss_matrix(request.asymmetry_ratio))
+    result = active_evsi.run_evsi_step(
+        belief=request.belief, history=history, last_probe_id=request.last_probe_id,
+        last_outcome=request.last_outcome, depth=request.depth, loss_matrix=matrix,
+        ui_language=request.ui_language)
+    return {**result, "asymmetry_ratio": request.asymmetry_ratio,
+            "loss_matrix": {action: list(row) for action, row in matrix.items()}}
+
+
+@lru_cache(maxsize=1)
+def _computed_ablation() -> dict:
+    """Both benchmarks at their default seeds, for an install without the stored report."""
+    return {"provenance": ABLATION_PROVENANCE, "epistemic_notice": ABLATION_NOTICE,
+            "counterfactual_benchmark": counterfactual_lab.benchmark_reference_agents(),
+            "sequential_evsi_ablation": active_evsi.run_evsi_policy_ablation()}
+
+
+def _pick(row: dict, *keys: str) -> dict:
+    return {key: row[key] for key in keys}
+
+
+def _ablation_summary(report: dict, source: str) -> dict:
+    bench, evsi = report["counterfactual_benchmark"], report["sequential_evsi_ablation"]
+    stress = evsi["misspecification_stress_test"]
+    return {
+        "provenance": report["provenance"], "source": source,
+        "epistemic_notice": report["epistemic_notice"],
+        "counterfactual_benchmark": {
+            **_pick(bench, "provenance", "seed", "severity", "task_count", "gap_description"),
+            "pathway_count": len({row["family_id"] for row in bench["per_task"]}),
+            "discipline_count": len(bench["per_discipline"]),
+            "agents": {name: _pick(
+                row, "L0_score", "L1_score", "L2_score", "mean_mutated_score", "L3_specificity",
+                "delta_cf", "abduction_f1", "intervention_repair_rate", "mean_process_reward",
+                "pathway_bootstrap_ci95") for name, row in bench["agents"].items()},
+            "per_discipline": {discipline: {name: _pick(
+                row, "L0_score", "mean_mutated_score", "L3_specificity", "delta_cf")
+                for name, row in block.items()} for discipline, block in bench["per_discipline"].items()},
+        },
+        "sequential_evsi_ablation": {
+            **_pick(evsi, "provenance", "data_notice", "policies_ranked_by_mean_total_risk",
+                    "comparison_definition", "limitations"),
+            **_pick(evsi["config"], "episodes", "seeds", "max_probes", "entropy_threshold_bits",
+                    "entropy_greedy_tuned_threshold_bits"),
+            "policies": {name: {
+                **_pick(row, "mean_total_risk", "total_risk_ci95", "mean_terminal_loss",
+                        "mean_probe_cost", "mean_probes_used", "misdiagnosis_rate"),
+                "model_exact_expected_total_risk": row["model_exact"]["expected_total_risk"]}
+                for name, row in evsi["policies"].items()},
+            "paired_comparisons": {name: _pick(
+                row, "mean_risk_difference", "paired_bootstrap_ci95", "risk_reduction_pct",
+                "probes_saved", "wilcoxon_p_value", "wilcoxon_rank_direction")
+                for name, row in evsi["paired_comparisons"].items()},
+            "loss_asymmetry_sweep": [_pick(
+                row, "asymmetry_ratio", "episodes", "evsi_2step_lookahead_mean_total_risk",
+                "entropy_greedy_mean_total_risk", "entropy_greedy_tuned_mean_total_risk",
+                "model_exact_evsi_advantage_abs", "model_exact_evsi_advantage_vs_tuned_abs")
+                for row in evsi["loss_asymmetry_sweep"]["rows"]],
+            "misspecification_stress_test": {
+                **_pick(stress, "provenance", "perturbation_definition"),
+                "episodes_per_shift": stress["config"]["episodes_per_shift"],
+                **_pick(stress["summary"], "shifts", "true_model_exact_expected_total_risk",
+                        "true_model_exact_misdiagnosis_probability",
+                        "lowest_true_model_exact_risk_policy",
+                        "evsi_2step_lookahead_misspecification_regret")},
+        },
+    }
+
+
+def lab_benchmark_summary() -> dict:
+    """Headline rows of the conference ablation, without its per-task records.
+
+    The stored report is used when it is present and complete. Otherwise both benchmarks
+    are recomputed at their default seeds, which reproduces the same figures.
+    """
+    try:
+        return _ablation_summary(read_json(ABLATION_REPORT), "eval/reports/conference_ablation.json")
+    except (OSError, ValueError, KeyError, TypeError):
+        return _ablation_summary(_computed_ablation(), "computed_on_request")
 
 
 # ---------------------------------------------------------------- public concept handoff
