@@ -1,4 +1,4 @@
-"""Command line entry points: map-course, artifact, drill, evaluate-gap, lab, serve, mcp."""
+"""Command line entry points: map-course, artifact, copilot, drill, evaluate-gap, lab, serve, mcp."""
 
 import json
 import sys
@@ -9,7 +9,7 @@ import typer
 
 from . import services
 from .llm_client import LLMClient, ProviderError
-from .schemas import ArtifactRequest, LabSimulateRequest
+from .schemas import ArtifactRequest, LabSimulateRequest, WorkspaceCreate
 from .schemas import RUBRIC_DIMENSIONS
 
 app = typer.Typer(add_completion=False, no_args_is_help=True,
@@ -59,6 +59,44 @@ def artifact(family_id: str, artifact_type: str, target_market: str = "global",
         typer.echo(services.agent_artifact(request, owner, LLMClient.configured)["markdown"], nl=False)
     except (ValueError, ProviderError):
         _fail("Check the artifact options, practice notes and provider settings")
+
+
+@app.command()
+def copilot(
+    goal: str = typer.Argument(..., help="What you want help with, in English or Chinese."),
+    discipline: str = typer.Option("all", help="Career discipline, or all."),
+    target_market: str = typer.Option("global", help="cn, us or global."),
+    ui_language: str = typer.Option("en-US", help="en-US or zh-CN."),
+    jd_file: Path | None = typer.Option(None, exists=True, dir_okay=False, readable=True,
+                                        help="Text file with a public job description."),
+    project_notes: str | None = typer.Option(None, help="Your own project summary or bullets."),
+    db_path: Path | None = typer.Option(None, help="SQLite file that keeps this turn in a workspace."),
+    workspace_id: str | None = typer.Option(None, help="Existing workspace to continue."),
+    as_json: bool = typer.Option(False, "--json", help="Print the whole turn as JSON."),
+):
+    """Run one autonomous copilot turn and print its reply as Markdown."""
+    from . import autonomous_agent
+
+    try:
+        if db_path is not None:
+            services.configure_workspace_store(db_path)
+            if workspace_id is None:
+                created = services.workspace_create(WorkspaceCreate(
+                    title=" ".join(goal.split())[:120] or "Career workspace", discipline=discipline,
+                    target_market=target_market, ui_language=ui_language))
+                workspace_id = created["workspace"]["workspace_id"]
+                typer.echo(f"Workspace: {workspace_id}", err=True)
+        turn = autonomous_agent.run_career_copilot(
+            message=goal, discipline=discipline, target_market=target_market, ui_language=ui_language,
+            workspace_id=workspace_id, project_notes=project_notes,
+            jd_text=jd_file.read_text(encoding="utf-8") if jd_file else None,
+            client=LLMClient.configured())
+    except (ValueError, LookupError, OSError):
+        _fail("Check the goal, options, job description file and workspace")
+    if as_json:
+        _emit(turn)
+    else:
+        typer.echo(turn["response"])
 
 
 @app.command()
@@ -147,10 +185,18 @@ def lab_benchmark():
 
 @app.command()
 def serve(host: str = typer.Option("127.0.0.1", help="Interface to bind."),
-          port: int = typer.Option(8000, help="Port to bind.")):
+          port: int = typer.Option(8000, help="Port to bind."),
+          db_path: Path | None = typer.Option(
+              None, help="SQLite file for workspaces, Copilot turns, JD reports and learned workflows. "
+                         "Defaults to COURSE2SKILL_DB_PATH, or to memory when that is unset.")):
     """Start the REST API and web client."""
     import uvicorn
 
+    if db_path is not None:
+        try:
+            services.configure_workspace_store(db_path)
+        except ValueError as exc:
+            _fail(exc)
     uvicorn.run("course2skill.api:app", host=host, port=port)
 
 

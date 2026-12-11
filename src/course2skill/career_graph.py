@@ -1,4 +1,5 @@
 """Practice catalog. Only the canonical graph supplies scored diagnostic pairs."""
+import re
 from functools import lru_cache
 
 from jsonschema import Draft202012Validator, FormatChecker
@@ -55,3 +56,35 @@ def matching_families(catalog, label, diagnostic_ids):
                query in {_label(s) for s in [f["family_id"], *f["courses"]]}]
     # A named new course takes precedence over a supporting math crosswalk.
     return sorted(matches, key=lambda f: f["discipline"] == "ds_math")
+
+
+def course_families(label, discipline=None):
+    """Career families for one public course title, code, topic or concept ID."""
+    eng = engine()
+    diagnostic = {match["edge_id"] for match in eng.map_course(label)}
+    found = matching_families(families(eng), label, diagnostic)
+    return [f for f in found if discipline in (None, "all", f["discipline"])]
+
+
+def mentioned_courses(text, limit=6):
+    """Public course titles named inside free text, longest title first."""
+    labels = {course for family in families(engine()).values() for course in family["courses"]}
+    labels.update(COURSE_CONCEPTS_ZH)
+    prose, words = text.casefold(), f" {_label(text)} "
+    found = []
+    for label in sorted(labels, key=lambda value: (-len(value), value)):
+        if label.isascii():
+            key = f" {_label(label)} "
+            if key not in words:
+                continue
+            words = words.replace(key, " | ")
+        else:
+            key = label.casefold()
+            # 算法岗 and 算法工程师 name a role, not the algorithms course.
+            at = next((m.start() for m in re.finditer(re.escape(key), prose)
+                       if not (label == "算法" and prose[m.end():m.end() + 3].startswith(("岗", "工程师")))), None)
+            if at is None:
+                continue
+            prose = prose.replace(key, "|")
+        found.append(label)
+    return found[:limit]

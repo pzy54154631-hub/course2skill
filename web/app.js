@@ -237,6 +237,7 @@ const HANDOFF_PRIVATE_EXAMPLE = {
   bkt_mastery: {svd_conditioning_projection: '<mastery estimate>'},
 };
 const VIEWS = ['explore', 'diagnose', 'practice', 'lab'];
+VIEWS.push('copilot');
 const OFFLINE_MESSAGE = 'Start the server with uvicorn course2skill.api:app and open http://127.0.0.1:8000';
 const TRANSFERFIT_PROFILE_MESSAGE = 'This looks like a TransferFit study profile; import it in SyllabusGuard instead.';
 const THEME_KEY = 'course2skill.theme';
@@ -646,6 +647,7 @@ function showView() {
   window.scrollTo(0, 0);
   if (name === 'explore') requestAnimationFrame(drawLinks);
   if (name === 'lab') openLab();
+  if (name === 'copilot') openCopilot();
 }
 
 function go(name) {
@@ -2235,7 +2237,7 @@ async function submitHandoff() {
 const SESSION_LLM = 'course2skill.llm.session.v1';
 const PRESETS = {
   OpenAI: ['https://api.openai.com/v1', 'gpt-4o-mini'],
-  DeepSeek: ['https://api.deepseek.com/v1', 'deepseek-flash'],
+  DeepSeek: ['https://api.deepseek.com/v1', 'deepseek-chat'],
   'Qwen (DashScope)': ['https://dashscope.aliyuncs.com/compatible-mode/v1', 'qwen-plus'],
   'Moonshot Kimi': ['https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
   'Zhipu GLM': ['https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus'],
@@ -2605,16 +2607,19 @@ function reviewBadge(result) {
   const workflow = result.workflow_used;
   if (!review || !workflow) return null;
   if ($('workflow-memory').open) loadWorkflows();
-  const label = (en, zh) => h('span', {'data-alternate': zh}, en);
-  const mark = value => value ? '✓' : '–';
   return h('div', {class: 'review-strip'},
-    label('🧠 Workflow: ' + workflow.name_en, '🧠 工作流：' + workflow.name_zh),
-    h('details', {class: 'critic-card'}, h('summary', null,
-      label('✓ Senior Critic ' + review.score_after + '/4', '✓ 资深工程师评审 ' + review.score_after + '/4')),
-      h('p', null, label(review.summary_en, review.summary_zh)),
+    dual('🧠 Workflow: ' + workflow.name_en, '🧠 工作流：' + workflow.name_zh), criticScorecard(review));
+}
+
+function criticScorecard(review) {
+  if (!review?.criteria?.length) return null;
+  const mark = value => value ? '✓' : '–';
+  return h('details', {class: 'critic-card'}, h('summary', null,
+      dual('✓ Senior Critic ' + review.score_after + '/4', '✓ 资深工程师评审 ' + review.score_after + '/4')),
+      h('p', null, dual(review.summary_en, review.summary_zh)),
       h('strong', null, 'Draft → reviewed'), ' ' + review.score_before + '/4 → ' + review.score_after + '/4',
-      h('ul', null, review.criteria.map(c => h('li', null, label(c.label_en, c.label_zh),
-        h('span', null, mark(c.before) + ' → ' + mark(c.after)))))));
+      h('ul', null, review.criteria.map(c => h('li', null, dual(c.label_en, c.label_zh),
+        h('span', null, mark(c.before) + ' → ' + mark(c.after))))));
 }
 
 function downloadMarkdown(markdown, filename, mime = 'text/markdown') {
@@ -2926,7 +2931,7 @@ function labMeter(value, label, from) {
     'aria-valuenow': value.toFixed(3)}, fillBar);
 }
 
-const labContext = (body) => ({...body, ui_language: state.uiLanguage,
+const practiceContext = (body) => ({...body, ui_language: state.uiLanguage,
   ...(state.drill?.batteryId ? {battery_id: state.drill.batteryId} : {})});
 
 function labLocked(locked) {
@@ -2991,7 +2996,7 @@ async function runLabSimulation() {
   $('lab-run').disabled = true;
   await guarded(async () => {
     try {
-      const sim = await api('/api/lab/simulate', labContext({family_id: family, level: lab.level,
+      const sim = await api('/api/lab/simulate', practiceContext({family_id: family, level: lab.level,
         severity: $('lab-severity').valueAsNumber, seed: 42}));
       if (!isCurrent()) return;
       lab.sim = sim;
@@ -3099,7 +3104,7 @@ async function verifyLabRepair() {
   $('lab-verify').disabled = true;
   await guarded(async () => {
     try {
-      const proof = await api('/api/lab/evaluate', labContext({
+      const proof = await api('/api/lab/evaluate', practiceContext({
         family_id: sim.family_id, level: sim.level, severity: sim.severity, seed: sim.seed,
         action_decision: lab.action,
         ...Object.fromEntries(LAB_PICKS.map(([field]) => [field, [...lab.picks[field]]]))}));
@@ -3456,6 +3461,387 @@ async function openLab() {
       lab.opened = false; // Returning to the view tries again.
       throw error;
     }
+  });
+}
+
+/* ---------------------------------------------------------------- 5. career copilot */
+
+const copilot = {wired: false, busy: false, workspaces: [], active: null, history: []};
+const markets = {global: 'Global', cn: 'China', us: 'United States'};
+const copilotPrompts = [
+  ['Econometrics → China quant recruiting blind spots, STAR and a 7-day plan', 'econ_fin', 'cn'],
+  ['Distributed systems → Interview deep-dive, counterfactual test and a 4-slide deck', 'cs_swe', 'global'],
+  ['ML preprocessing → Resume STAR upgrade and open-source benchmarks', 'ds_math', 'global'],
+];
+const toolLabels = {
+  map_course_to_pathways: 'Map course pathways', inspect_assumption_deltas: 'Inspect production assumptions',
+  match_open_source_benchmarks: 'Match open-source benchmarks', analyze_jd_and_resume_gap: 'Analyze JD and resume',
+  simulate_counterfactual_stress_test: 'Run counterfactual test', recommend_sequential_evsi_probe: 'Select an EVSI probe',
+  generate_career_artifact: 'Draft career artifact', generate_pmrc_slide_deck: 'Build PMRC slides',
+};
+const diagnosticNotice = 'Finish or close the active diagnostic and score any open cases to continue.';
+const verbatim = (text) => h('span', {'data-verbatim': true}, text);
+const majorLabel = (key) => MAJORS[key] ? dual(...MAJORS[key]) : 'All disciplines';
+const actionButton = (label, onclick) => h('button', {type: 'button', class: 'btn small', onclick}, label);
+
+function workspaceControls() {
+  const selected = copilot.workspaces.find(w => w.workspace_id === $('workspace-list').value);
+  mount($('workspace-badges'), selected ? [h('span', {class: 'badge'}, majorLabel(selected.discipline)),
+    h('span', {class: 'badge'}, markets[selected.target_market])] : []);
+  for (const id of ['workspace-load', 'workspace-delete']) $(id).disabled = copilot.busy || !selected;
+  for (const id of ['workspace-save', 'workspace-list', 'copilot-new', 'copilot-send', 'jd-analyze']) {
+    $(id).disabled = copilot.busy;
+  }
+}
+
+function workspaceOptions(selected) {
+  mount($('workspace-list'), copilot.workspaces.length ? copilot.workspaces.map(w =>
+    h('option', {value: w.workspace_id, 'data-verbatim': true}, w.title)) : h('option', {value: ''}, 'No saved workspaces'));
+  $('workspace-list').value = selected || copilot.workspaces[0]?.workspace_id || '';
+  workspaceControls();
+}
+
+function activateWorkspace(workspace, turns = [], reports = [], keepDrafts = false) {
+  copilot.active = workspace;
+  copilot.history = turns.map(({role, content}) => ({role, content}));
+  mount($('workspace-active'), workspace ? [h('span', null, 'Active workspace'), ' · ', verbatim(workspace.title)] : 'Unsaved thread');
+  $('workspace-title').value = workspace?.title || '';
+  $('workspace-role').value = workspace?.target_role || '';
+  for (const id of ['workspace-market', 'copilot-market', 'jd-market']) $(id).value = workspace?.target_market || 'global';
+  for (const id of ['workspace-discipline', 'copilot-discipline']) $(id).value = workspace?.discipline || 'all';
+  if (!keepDrafts) {
+    for (const id of ['copilot-message', 'jd-text', 'jd-bullets', 'jd-courses']) $(id).value = '';
+    $('copilot-attach').checked = false;
+  }
+  for (const id of ['copilot-status', 'jd-status', 'workspace-status', 'copilot-turns', 'jd-reports']) mount($(id));
+  for (const row of turns) {
+    if (row.role === 'user') appendUserMessage(row.content);
+    else completeTurn(appendCopilotTurn(), {...row, response: row.content});
+  }
+  for (const row of reports) $('jd-reports').append(markdownCard(row, 'JD gap report'));
+}
+
+function copilotError(status) {
+  if (status === 409) return diagnosticNotice;
+  if (status === 404) return 'This workspace is unavailable. Reopen the tab to refresh the list.';
+  if (status === 422) return 'Check the field limits and use public course titles, a public posting, or your own project summary.';
+  return 'The request could not be completed. Check the connection and try again.';
+}
+
+async function copilotAction(statusId, pending, action) {
+  if (copilot.busy) return;
+  copilot.busy = true;
+  workspaceControls();
+  const status = $(statusId);
+  status.textContent = pending;
+  try {
+    status.textContent = (await action()) || '';
+  } catch (error) {
+    status.textContent = copilotError(error.status);
+  } finally {
+    copilot.busy = false;
+    workspaceControls();
+  }
+}
+
+function copilotSubmit(id, handler) {
+  $(id).addEventListener('submit', event => { event.preventDefault(); handler(); });
+}
+
+function wireCopilot() {
+  copilot.wired = true;
+  for (const id of ['workspace-discipline', 'copilot-discipline']) {
+    mount($(id), ['all', ...Object.keys(MAJORS)].map(value => h('option', {value,
+      'data-alternate': MAJORS[value]?.[1]}, MAJORS[value]?.[0] || 'All disciplines')));
+  }
+  for (const id of ['workspace-market', 'copilot-market', 'jd-market']) {
+    mount($(id), Object.entries(markets).map(([value, label]) => h('option', {value}, label)));
+  }
+  mount($('copilot-prompts'), copilotPrompts.map(([prompt, discipline, market]) => actionButton(prompt, () => {
+    $('copilot-message').value = state.uiLanguage === 'zh-CN' ? chineseText(prompt) : prompt;
+    $('copilot-discipline').value = discipline;
+    $('copilot-market').value = market;
+    $('copilot-message').focus();
+  })));
+  $('workspace-list').addEventListener('change', workspaceControls);
+  copilotSubmit('workspace-form', () => copilotAction('workspace-status', 'Saving workspace…', async () => {
+    const {workspace} = await api('/api/workspaces', {title: $('workspace-title').value.trim(),
+      target_role: $('workspace-role').value.trim(), discipline: $('workspace-discipline').value,
+      target_market: $('workspace-market').value, ui_language: state.uiLanguage});
+    copilot.workspaces.unshift(workspace);
+    workspaceOptions(workspace.workspace_id);
+    activateWorkspace(workspace, [], [], true);
+    return 'Workspace created. New turns and reports will be saved here.';
+  }));
+  const detailPath = () => '/api/workspaces/' + encodeURIComponent($('workspace-list').value);
+  $('workspace-load').addEventListener('click', () => copilotAction('workspace-status', 'Loading workspace…', async () => {
+    const detail = await api(detailPath());
+    activateWorkspace(detail.workspace, detail.turns, detail.jd_reports);
+    return 'Workspace loaded.';
+  }));
+  $('workspace-delete').addEventListener('click', () => {
+    const selected = copilot.workspaces.find(w => w.workspace_id === $('workspace-list').value);
+    if (!selected || !window.confirm((state.uiLanguage === 'zh-CN' ? chineseText('Delete this workspace and its history?')
+      : 'Delete this workspace and its history?') + '\n' + selected.title)) return;
+    copilotAction('workspace-status', 'Deleting workspace…', async () => {
+      await api(detailPath(), undefined, {}, 'DELETE');
+      if (copilot.active?.workspace_id === selected.workspace_id) activateWorkspace(null);
+      copilot.workspaces = copilot.workspaces.filter(w => w.workspace_id !== selected.workspace_id);
+      workspaceOptions();
+      return 'Workspace deleted.';
+    });
+  });
+  $('copilot-new').addEventListener('click', () => { activateWorkspace(null); $('copilot-message').focus(); });
+  copilotSubmit('copilot-form', sendCopilot);
+  copilotSubmit('jd-form', analyzePosting);
+}
+
+function openCopilot() {
+  if (!copilot.wired) wireCopilot();
+  const drill = state.drill;
+  const locked = drill?.stage === 'administer' || drill?.cases.some(c => !drill.marks[c.pair_id]?.feedback);
+  for (const id of ['copilot-turns', 'jd-reports']) $(id).hidden = Boolean(locked);
+  if (locked) $('copilot-status').textContent = diagnosticNotice;
+  else if ($('copilot-turns').dataset.locked === 'yes') $('copilot-status').textContent = '';
+  $('copilot-turns').dataset.locked = locked ? 'yes' : 'no';
+  return copilotAction('workspace-status', 'Loading workspaces…', async () => {
+    const data = await api('/api/workspaces');
+    copilot.workspaces = data.workspaces;
+    if (copilot.active && !data.workspaces.some(w => w.workspace_id === copilot.active.workspace_id)) activateWorkspace(null);
+    const selected = data.workspaces.find(w => w.workspace_id === $('workspace-list').value);
+    workspaceOptions(selected?.workspace_id);
+    $('workspace-storage').textContent = data.persistent ? 'SQLite storage · available after server restart'
+      : 'In-memory storage · available until server restart';
+  });
+}
+
+function exportActions(content, filename, copyLabel, downloadLabel, mime) {
+  const status = h('div', {class: 'copy-status', role: 'status'});
+  return h('div', null, h('div', {class: 'button-row'},
+    actionButton(copyLabel, async () => {
+      if (await copyText(content)) status.textContent = 'Copied to the clipboard.';
+      else {
+        const box = h('textarea', {readonly: true, value: content, 'aria-label': 'Text to copy'});
+        mount(status, 'Select and copy the text below.', box);
+        box.select();
+      }
+    }), actionButton(downloadLabel, () => downloadMarkdown(content, filename, mime))), status);
+}
+
+function markdownCard(item, label) {
+  // SQLite retains the original report Markdown, including the server's authorization notice.
+  const notice = item.legal_notice || (label === 'JD gap report' && item.markdown.split('\n')
+    .find(line => line.startsWith('Educational communication practice only,') && line.includes('DSO/ISSS')));
+  return h('article', {class: 'copilot-output stack-sm'}, h('small', null, label), h('h4', null, verbatim(item.title)),
+    notice ? h('aside', {class: 'notice legal'}, notice) : null,
+    h('details', null, h('summary', null, 'Read Markdown'), h('pre', null, item.markdown)),
+    exportActions(item.markdown, item.filename || 'jd_gap_report_' + item.target_market + '.md',
+      label === 'JD gap report' ? 'Copy Markdown Report' : 'Copy Markdown', 'Download .md'));
+}
+
+function deliverableCard(item) {
+  if (item.type === 'pmrc_slide_deck') {
+    const filename = item.family_id || 'pmrc';
+    return h('article', {class: 'copilot-output stack-sm'}, h('small', null, '4-Slide PMRC Deck'),
+      h('h4', null, verbatim(item.title)), h('ol', null, item.deck.slides.map(slide => h('li', null, verbatim(slide.title)))),
+      exportActions(item.marp_markdown, filename + '.md', 'Copy Marp .md', 'Download Marp .md'),
+      exportActions(item.beamer_latex, filename + '.tex', 'Copy Beamer .tex', 'Download Beamer .tex', 'application/x-tex'));
+  }
+  if (item.type === 'counterfactual_telemetry') {
+    const truth = item.ground_truth;
+    return h('article', {class: 'copilot-output stack-sm'}, h('small', null, 'Counterfactual stress test'),
+      h('h4', null, verbatim(item.title)), dual(truth.metric_name_en, truth.metric_name_zh),
+      h('dl', {class: 'sim-values'}, [['Textbook estimate', truth.textbook_naive_estimate],
+        ['Production Ground Truth', truth.production_ground_truth], ['Failure delta', truth.failure_delta]].map(
+        ([label, value]) => h('div', null, h('dt', null, label), h('dd', null, value, ' ', truth.metric_unit)))),
+      h('a', {href: '#lab'}, 'Open counterfactual lab'));
+  }
+  if (item.markdown) return markdownCard(item, item.type === 'jd_gap_report' ? 'JD gap report' : 'Career artifact');
+  return null;
+}
+
+function appendUserMessage(text) {
+  $('copilot-turns').append(h('article', {class: 'copilot-question'}, h('strong', null, 'You'), h('p', null, verbatim(text))));
+}
+
+function appendCopilotTurn() {
+  const parts = {};
+  for (const key of ['plan', 'tools', 'critic', 'workflow', 'reply', 'legal', 'files', 'telemetry']) {
+    parts[key] = h('div', {class: 'copilot-' + key});
+  }
+  parts.reply.setAttribute('data-verbatim', '');
+  $('copilot-turns').append(h('article', {class: 'copilot-turn stack-sm'}, h('strong', null, 'Career copilot'), Object.values(parts)));
+  parts.trace = new Map();
+  return parts;
+}
+
+function showPlan(parts, plan) {
+  mount(parts.plan, h('strong', null, 'Planned steps'), h('ol', null,
+    plan.planned_tools.map(tool => h('li', null, toolLabels[tool] || tool))));
+}
+
+function showTool(parts, row) {
+  let entry = parts.trace.get(row.step);
+  if (!entry) {
+    entry = {detail: h('details', {class: 'copilot-tool'}), trace: {}};
+    parts.trace.set(row.step, entry);
+    parts.tools.append(entry.detail);
+  }
+  Object.assign(entry.trace, row);
+  mount(entry.detail, h('summary', null, h('span', null, toolLabels[row.tool] || row.tool), ' · ',
+    h('span', null, row.ok === undefined ? 'Running' : row.ok ? 'Completed' : 'Failed')),
+    h('pre', null, JSON.stringify(entry.trace, null, 2)));
+}
+
+function showWorkflow(parts, workflow) {
+  mount(parts.workflow, ['matched', 'induced'].filter(key => workflow[key]).map(key =>
+    h('span', {class: 'badge'}, h('span', null, key === 'matched' ? 'AWM match' : 'AWM learned'), ' · ',
+      dual(workflow[key].name_en, workflow[key].name_zh))));
+}
+
+function showFiles(parts, items) {
+  mount(parts.files, items.map(deliverableCard));
+}
+
+function completeTurn(parts, result) {
+  if (result.plan && !parts.plan.textContent) showPlan(parts, result.plan);
+  if (!parts.trace.size) for (const row of result.tool_trace || []) showTool(parts, row);
+  if (!parts.critic.textContent) mount(parts.critic, criticScorecard(result.critic_review));
+  if (result.workflow && !parts.workflow.textContent) showWorkflow(parts, result.workflow);
+  parts.reply.textContent = result.response;
+  if (result.legal_notice) mount(parts.legal, h('aside', {class: 'notice legal'}, result.legal_notice));
+  if (!parts.files.textContent) showFiles(parts, result.deliverables || []);
+  const t = result.telemetry;
+  if (t?.mode) mount(parts.telemetry, h('span', {class: 'badge'}, h('span', null,
+    {live_llm: 'Live', offline_planner: 'Offline', offline_fallback: 'Fallback'}[t.mode] || t.mode),
+    ' · ', t.elapsed_ms, ' ms · ', t.tool_calls, ' ', h('span', null, 'tool calls'),
+    t.retry_count > 0 ? [' · ', t.retry_count, ' ', h('span', null, 'retries')] : null));
+}
+
+function turnEvent(parts, name, data) {
+  switch (name) {
+    case 'plan': showPlan(parts, data); break;
+    case 'tool_call':
+    case 'tool_result': showTool(parts, data); break;
+    case 'critic': mount(parts.critic, criticScorecard(data)); break;
+    case 'workflow': showWorkflow(parts, data); break;
+    case 'delta': parts.reply.append(document.createTextNode(data.text)); break;
+    case 'deliverables': showFiles(parts, data.deliverables); break;
+    case 'error': throw Object.assign(new Error(), {status: data.status});
+  }
+}
+
+async function requestCopilot(body, parts) {
+  const headers = providerHeaders();
+  const chat = () => api('/api/agent/chat', body, headers);
+  // Choose the non-streaming transport before issuing a potentially persistent POST.
+  if (typeof ReadableStream === 'undefined' || typeof TextDecoder === 'undefined' ||
+      typeof Response === 'undefined' || !('body' in Response.prototype)) return chat();
+  const response = await fetch('/api/agent/stream', {method: 'POST', credentials: 'same-origin', redirect: 'error',
+    headers: {...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream'}, body: JSON.stringify(body)});
+  if ([404, 405, 406, 501].includes(response.status)) {
+    // A missing workspace is also a 404. Only replay when the endpoint itself is absent.
+    if (response.status !== 404 || (await response.json().catch(() => null))?.detail === 'Not Found') return chat();
+  }
+  if (!response.ok) throw Object.assign(new Error(), {status: response.status});
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      buffer += decoder.decode(value, {stream: !done});
+      let boundary;
+      while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+        const lines = buffer.slice(0, boundary.index).split(/\r?\n/);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const name = lines.find(line => line.startsWith('event:'))?.slice(6).trim();
+        const payload = lines.filter(line => line.startsWith('data:')).map(line => line.slice(5)).join('\n');
+        if (!name || !payload) continue;
+        const data = JSON.parse(payload);
+        if (name === 'done') return data;
+        turnEvent(parts, name, data);
+      }
+      if (done) throw new Error('Incomplete stream');
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+function sendCopilot() {
+  const input = $('copilot-message');
+  const message = input.value.trim();
+  if (!message) { input.focus(); return; }
+  return copilotAction('copilot-status', 'Working on your goal…', async () => {
+    const body = practiceContext({message, workspace_id: copilot.active?.workspace_id || null,
+      discipline: $('copilot-discipline').value, target_market: $('copilot-market').value,
+      history: copilot.active ? [] : copilot.history.slice(-12)});
+    if ($('copilot-attach').checked) {
+      body.jd_text = $('jd-text').value.trim() || null;
+      body.project_notes = $('jd-bullets').value.trim() || null;
+      if (body.project_notes?.length > 4000) return 'For chat, shorten the attached project bullets to 4,000 characters.';
+    }
+    appendUserMessage(message);
+    const parts = appendCopilotTurn();
+    try {
+      const result = await requestCopilot(body, parts);
+      completeTurn(parts, result);
+      copilot.history.push({role: 'user', content: message}, {role: 'assistant', content: result.response});
+      if (input.value.trim() === message) input.value = '';
+      return 'Turn complete.';
+    } catch (error) {
+      mount(parts.telemetry, h('span', {class: 'badge'}, 'Turn incomplete'));
+      throw error;
+    }
+  });
+}
+
+function metricText(text) {
+  return h('span', {'data-verbatim': true}, text.split(/(\[your metric\])/g).map(part =>
+    part === '[your metric]' ? h('mark', null, part) : part));
+}
+
+function jdReport(report) {
+  const group = (heading, rows) => h('section', {class: 'stack-sm'}, h('h5', null, heading),
+    rows.length ? rows : h('p', {class: 'footnote'}, 'No matches in this posting.'));
+  const pathways = report.matched_pathways.map(path => h('details', {open: true}, h('summary', null, verbatim(path.title)),
+    h('span', {class: 'badge'}, majorLabel(path.discipline)),
+    path.matched_courses.length ? h('p', null, h('strong', null, 'Completed courses'), ' · ', verbatim(path.matched_courses.join(', '))) : null,
+    path.assumption_deltas.map(delta => h('dl', {class: 'assumption-list'},
+      [['Classroom assumption', delta.textbook_assumption], ['Production blind spot', delta.production_violation],
+        ['How to detect it', delta.detection_method], ['Consequence', delta.consequence],
+        ['Justified response', delta.justified_response]].map(([k, v]) => [h('dt', null, k), h('dd', null, verbatim(v))]))),
+    h('ul', null, path.external_skill_gaps.map(gap => h('li', null, verbatim(gap))))));
+  const benchmarks = report.benchmarks.map(b => h('p', null,
+    /^https:\/\/[^\s]+$/i.test(b.url) ? h('a', {href: b.url, target: '_blank', rel: 'noopener noreferrer'}, verbatim(b.name))
+      : verbatim(b.name), ' · ', verbatim(b.how_to_use)));
+  const stars = report.star_upgrades.map(star => h('div', null, star.original ? h('blockquote', null, verbatim(star.original)) : null,
+    h('p', null, metricText(star.upgraded))));
+  if (!stars.length && report.star_template) stars.push(metricText(report.star_template));
+  const sprint = report.sprint_plan.map(day => h('label', {class: 'sprint-day'}, h('input', {type: 'checkbox'}),
+    h('span', null, h('b', null, day.day, ' · ', verbatim(day.focus)), h('span', null, verbatim(day.task)))));
+  return h('article', {class: 'copilot-output jd-report stack'}, h('h4', null, verbatim(report.title)),
+    report.legal_notice ? h('aside', {class: 'notice legal'}, report.legal_notice) : null,
+    group('Matched pathways', pathways), group('External tooling gaps', report.tooling_prerequisites.map(t =>
+      h('p', null, h('b', null, verbatim(t.label)), ' · ', verbatim(t.practice)))),
+    group('Open-source benchmarks', benchmarks), group('STAR resume upgrades', stars), group('7-day closing sprint', sprint),
+    h('p', {class: 'footnote'}, verbatim(report.role_relevance_note)), criticScorecard(report.critic_review),
+    exportActions(report.markdown, report.filename, 'Copy Markdown Report', 'Download .md'));
+}
+
+function analyzePosting() {
+  const text = $('jd-text').value.trim();
+  if (!text) { $('jd-text').focus(); return; }
+  return copilotAction('jd-status', 'Analyzing the posting…', async () => {
+    const courses = $('jd-courses').value.split(/\r?\n/).map(c => c.trim()).filter(Boolean);
+    if (courses.length > 24 || courses.some(c => c.length > 200)) return 'Use up to 24 course titles, each within 200 characters.';
+    const report = await api('/api/agent/jd-gap', practiceContext({jd_text: text, completed_courses: courses,
+      project_bullets: $('jd-bullets').value.trim() || null, target_market: $('jd-market').value,
+      workspace_id: copilot.active?.workspace_id || null}), providerHeaders());
+    $('jd-reports').prepend(jdReport(report));
+    return 'Report ready.';
   });
 }
 

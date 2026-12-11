@@ -6,6 +6,8 @@ diagnostic battery lives in process memory as public IDs, an order, and commitme
 marks, so its protocol record cannot be rewritten by the caller.
 """
 
+import logging
+import os
 import re
 import secrets
 import threading
@@ -18,7 +20,7 @@ from typing import Literal
 from jsonschema import Draft202012Validator, FormatChecker
 from pydantic import Field, StrictBool, ValidationError, model_validator
 
-from . import active_evsi, career_graph, coach_agent, counterfactual_lab, slide_deck
+from . import active_evsi, career_graph, coach_agent, counterfactual_lab, jd_analyzer, slide_deck
 from .career_graph import engine
 from .comm_coach import AUTHORIZATION_NOTICE, CORE, coach, load_overlay
 from .drill_engine import OBSERVATIONS, DrillSession
@@ -28,10 +30,11 @@ from .llm_client import ProviderError
 from .schemas import (
     Context, DiagnosticBatteryOrder, PublicConceptHandoff, RandomizedAssignment, StrictModel, Text,
     TransferResponseEvent, DebriefRequest, ArtifactRequest, Discipline, SlideDeckRequest, SlideDeckRefineRequest,
-    LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest,
+    LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest, CopilotRequest, JDGapRequest, WorkspaceCreate,
 )
 from .transfer_models import PFA, battery_schedule, observed_battery_gap
-from .workflow_memory import WorkflowMemory, export_skill_markdown
+from .workflow_memory import WorkflowMemory, export_skill_markdown, workflow_payload
+from .workspace_store import MEMORY, WorkspaceNotFound, WorkspaceStore
 
 OVERLAY_PATH = DATA_ROOT / "community/overlays/intl_us_recruiting.json"
 HANDOFF_SCHEMA = read_json(DATA_ROOT / "schemas/public_concept_handoff.schema.json")
@@ -771,7 +774,8 @@ def establish_coach_session(cookie: str | None) -> str:
             _STORE.coach_sessions.move_to_end(cookie)
             return cookie
         owner = secrets.token_hex(24)
-        _STORE.keep(_STORE.coach_sessions, owner, _CoachSession(), _STORE.capacity)
+        _STORE.keep(_STORE.coach_sessions, owner, _CoachSession(workflows=_restored_memory()),
+                    _STORE.capacity)
         return owner
 
 
@@ -835,6 +839,7 @@ def _plan(memory, request, discipline, market, kind):
 
 def _remember(result, memory, plan, discipline, market, kind, tools):
     induced = memory.induce_from_execution(discipline, market, kind, tools, used_id=plan.id)
+    persist_workflows(memory, plan.id, induced.id)
     # Keep volatile counters in the catalog, so repeating an offline export is deterministic.
     return {**result, "workflow_used": {"id": plan.id, "name_en": plan.name_en, "name_zh": plan.name_zh,
                                         "source": plan.source}, "workflow_induced": induced.id}
@@ -845,6 +850,9 @@ def _has_protected_answer(text, scored_pair=None):
     items = (pair["far_item_uncued"] for pair in engine().pairs.values() if pair is not scored_pair)
     return any(" ".join(anchor.casefold().split()) in prose for item in items
                for anchor in (item["prompt_en"], *item["rubric"].values()))
+
+
+has_protected_answer = _has_protected_answer
 
 
 def _check_slide_lock(owner, battery_id):
@@ -1018,6 +1026,178 @@ def intl_overlay() -> dict:
             "scope": "Communication and planning support only. Technical standards are unchanged.",
             "recruiting_calendar_radar": rendered["calendar"],
             "communication_drills": rendered["communication_drills"]}
+
+
+# ---------------------------------------------------------------- workspace persistence
+
+DB_PATH_ENV = "COURSE2SKILL_DB_PATH"
+UNSCORED_BATTERY = "Score or close your diagnostic battery first so uncued scoring stays uncontaminated"
+_WORKSPACES: WorkspaceStore | None = None
+_SHARED_MEMORY: WorkflowMemory | None = None
+_WORKSPACES_LOCK = threading.RLock()
+_LOG = logging.getLogger("course2skill")
+
+
+def configure_workspace_store(db_path=None) -> WorkspaceStore:
+    """Open the workspace database and close the previous one.
+
+    Without a path the store follows COURSE2SKILL_DB_PATH, and stays in memory when that
+    is unset. Reopening the same file restores its workspaces and learned workflows.
+    """
+    global _WORKSPACES, _SHARED_MEMORY
+    store = WorkspaceStore(db_path if db_path is not None else (os.getenv(DB_PATH_ENV) or MEMORY))
+    with _WORKSPACES_LOCK:
+        previous, _WORKSPACES, _SHARED_MEMORY = _WORKSPACES, store, None
+    if previous is not None:
+        previous.close()
+    return store
+
+
+def workspace_store() -> WorkspaceStore:
+    """The open store. A serving process that cannot open its configured file uses memory.
+
+    Practice sessions read this store too, so an unwritable volume would otherwise fail the
+    diagnostic, lab and coaching endpoints while the health check stays green. The workspace
+    list reports `persistent: false` in that case. `configure_workspace_store` stays strict.
+    """
+    global _WORKSPACES
+    with _WORKSPACES_LOCK:
+        if _WORKSPACES is None:
+            path = os.getenv(DB_PATH_ENV) or MEMORY
+            try:
+                _WORKSPACES = WorkspaceStore(path)
+            except ValueError:
+                _LOG.warning("Cannot open %s=%s. Workspaces stay in memory and end with this process.",
+                             DB_PATH_ENV, path)
+                _WORKSPACES = WorkspaceStore()
+        return _WORKSPACES
+
+
+def _restored_memory() -> WorkflowMemory:
+    """Seeded workflows, plus the learned ones when the database is durable.
+
+    An in-memory database keeps each practice session's learned workflows to itself.
+    """
+    memory = WorkflowMemory()
+    store = workspace_store()
+    if store.persistent:
+        memory.restore(row["payload"] for row in store.list_learned_workflows())
+    return memory
+
+
+def copilot_memory(owner) -> WorkflowMemory:
+    """The session's workflow memory, or a process-wide one for a caller without a session."""
+    global _SHARED_MEMORY
+    with _STORE.lock:
+        session = _STORE.coach_sessions.get(owner)
+        if session is not None:
+            return session.workflows
+    with _WORKSPACES_LOCK:
+        if _SHARED_MEMORY is None:
+            _SHARED_MEMORY = _restored_memory()
+        return _SHARED_MEMORY
+
+
+def persist_workflows(memory: WorkflowMemory, *workflow_ids) -> None:
+    """Mirror learned workflows to the workspace database. Seeded ones ship with the code."""
+    store = workspace_store()
+    for workflow_id in dict.fromkeys(workflow_ids):
+        try:
+            row = memory.get(workflow_id)
+        except KeyError:
+            continue
+        if row.source == "online_induced":
+            store.upsert_learned_workflow(row.id, workflow_payload(row))
+
+
+def forget_workflow(owner, workflow_id) -> None:
+    workflow_memory(owner).delete(workflow_id)
+    workspace_store().delete_learned_workflow(workflow_id)
+
+
+def workspace_list() -> dict:
+    store = workspace_store()
+    return {"workspaces": store.list_workspaces(), "persistent": store.persistent}
+
+
+def workspace_create(request: WorkspaceCreate) -> dict:
+    return {"workspace": workspace_store().create_workspace(**request.model_dump())}
+
+
+def workspace_detail(workspace_id: str) -> dict:
+    store = workspace_store()
+    return {"workspace": store.get_workspace(workspace_id), "turns": store.list_turns(workspace_id),
+            "jd_reports": store.list_jd_reports(workspace_id)}
+
+
+def workspace_delete(workspace_id: str) -> dict:
+    workspace_store().delete_workspace(workspace_id)
+    return {"deleted": workspace_id}
+
+
+# ---------------------------------------------------------------- copilot and JD analysis
+
+def check_agent_lock(owner, battery_id=None, active_unscored_families=()):
+    """The Copilot and the JD analysis can name any pathway's assumptions and repairs.
+
+    Both wait while the session, or the battery named in the request, still has an
+    uncommitted diagnostic item or an unscored case.
+    """
+    with _STORE.lock:
+        supplied = _STORE.battery(battery_id) if battery_id else None
+        if active_unscored_families:
+            raise DebriefLocked(UNSCORED_BATTERY)
+        for battery in _STORE.batteries.values():
+            if not battery.coach_active or not (
+                    battery is supplied or (owner and battery.coach_owner == owner)):
+                continue
+            if len(battery.commitments) < len(battery.schedule):
+                raise DebriefLocked()
+            if set(battery.pair_ids) - battery.scored:
+                raise DebriefLocked(UNSCORED_BATTERY)
+
+
+def release_agent_families(family_ids, owner, battery_id=None, active_unscored_families=()):
+    """Check the lock at release and record the exposure against later Far commitments."""
+    with _STORE.lock:
+        check_agent_lock(owner, battery_id, active_unscored_families)
+        session = _STORE.coach_sessions.get(owner)
+        if session is not None:
+            session.debrief_families.update(f for f in family_ids if f in engine().edges)
+
+
+def agent_jd_gap(request: JDGapRequest, owner: str | None, client_factory) -> dict:
+    """Analyze a public job description against the graph and the student's own bullets."""
+    check_agent_lock(owner, request.battery_id, request.active_unscored_families)
+    if any(_has_protected_answer(bullet) for bullet in jd_analyzer.split_bullets(request.project_bullets)):
+        raise ValueError("Use fresh project bullets for this report")
+    store = workspace_store()
+    if request.workspace_id:
+        store.get_workspace(request.workspace_id)
+    report = jd_analyzer.analyze_jd_and_resume(
+        jd_text=request.jd_text, completed_courses=request.completed_courses,
+        project_bullets=request.project_bullets, target_market=request.target_market,
+        ui_language=request.ui_language, client=client_factory())
+    matched = [pathway["family_id"] for pathway in report["matched_pathways"]]
+    release_agent_families(matched, owner, request.battery_id, request.active_unscored_families)
+    report_id = None
+    if request.workspace_id:
+        # The posting itself is not stored. The report quotes only the student's own bullets.
+        report_id = store.save_jd_report(
+            request.workspace_id, title=report["title"], target_market=request.target_market,
+            matched_families=matched, markdown=report["markdown"])["report_id"]
+    return {**report, "workspace_id": request.workspace_id, "report_id": report_id}
+
+
+def copilot_arguments(request: CopilotRequest) -> dict:
+    """Keyword arguments for the Copilot. A workspace supplies the settings a request leaves unset."""
+    arguments = request.model_dump()
+    if request.workspace_id:
+        workspace = workspace_store().get_workspace(request.workspace_id)
+        for key in ("discipline", "target_market", "ui_language"):
+            if key not in request.model_fields_set:
+                arguments[key] = workspace[key]
+    return arguments
 
 
 # ---------------------------------------------------------------- counterfactual lab

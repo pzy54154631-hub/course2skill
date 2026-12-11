@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from threading import RLock
 from typing import Literal, get_args
@@ -48,6 +48,28 @@ TOOL_STEPS = {
         "Review the [DISCIPLINE] feedback once. For work authorization, include the non-legal-advice notice and DSO/ISSS confirmation.",
         "评审 [DISCIPLINE] 的反馈。涉及工作许可时，注明非法律建议，并向 DSO/ISSS 确认。"),
 }
+# The Copilot's eight registered tools, in the order a full plan visits them.
+COPILOT_STEPS = {
+    "map_course_to_pathways": ("Map [COURSE] to public pathways in [DISCIPLINE].",
+                               "将 [COURSE] 映射到 [DISCIPLINE] 的公开路径。"),
+    "inspect_assumption_deltas": ("Inspect the five-part assumption changes and external skills for [FAMILY].",
+                                  "检查 [FAMILY] 的五元假设变化与外部先修技能。"),
+    "match_open_source_benchmarks": ("Match open-source practice benchmarks to [FAMILY].",
+                                     "为 [FAMILY] 匹配开源实战基准。"),
+    "analyze_jd_and_resume_gap": ("Compare the job description and project bullets with [FAMILY], keeping [your metric] for an unmeasured result.",
+                                  "对照 [FAMILY] 分析岗位描述与项目经历，未测得的结果保留 [your metric]。"),
+    "simulate_counterfactual_stress_test": ("Run a seeded stress test for [FAMILY] and leave its answer key for the verification step.",
+                                            "运行 [FAMILY] 的固定种子压力测试，答案留到验证步骤再查看。"),
+    "recommend_sequential_evsi_probe": ("Choose the next diagnostic probe for [FAMILY] by expected value of information.",
+                                        "按信息期望价值为 [FAMILY] 选择下一道诊断探测题。"),
+    "generate_career_artifact": ("Build [ARTIFACT_TYPE] for [FAMILY] from public evidence.",
+                                 "依据公开证据为 [FAMILY] 生成 [ARTIFACT_TYPE]。"),
+    "generate_pmrc_slide_deck": ("Compile a four-slide PMRC deck for [FAMILY] with Marp and Beamer exports.",
+                                 "为 [FAMILY] 生成四页 PMRC 幻灯片，并导出 Marp 与 Beamer。"),
+}
+TOOL_STEPS.update(COPILOT_STEPS)
+COPILOT_KIND = "copilot"
+COPILOT_TOOLS = tuple(COPILOT_STEPS)
 ARTIFACT_TOOLS = ("read_career_family", "render_artifact", "critique_and_refine_artifact")
 ROLE_TOOLS = ("get_scenario_context", "analyze_communication", "select_stakeholder_pushback", "critique_coaching_response")
 DEBRIEF_TOOLS = ("get_family_assumption_deltas", "score_4dim_rubric", "recommend_evsi_probe",
@@ -134,17 +156,8 @@ class WorkflowMemory:
         return sorted(rows, key=rank, reverse=True)[:max(0, top_k)]
 
     def induce_from_execution(self, discipline, target_market, workflow_kind, tool_sequence, *, used_id=None):
-        if discipline not in get_args(Discipline) or target_market not in ("any", "cn", "us"):
-            raise ValueError("Unknown workflow context")
-        allowed = {"roleplay": ROLE_TOOLS, "debrief": DEBRIEF_TOOLS,
-                   **{r.workflow_kind: ARTIFACT_TOOLS for r in SEEDS[:3]}}.get(workflow_kind)
-        observed = tuple(tool_sequence)
-        if not allowed or not observed or len(observed) > 32 or any(t not in allowed for t in observed):
-            raise ValueError("Unknown workflow tool sequence")
-        # Collapse retries. Remember order of first use, never a provider's call IDs.
-        sequence = tuple(dict.fromkeys(observed))
-        signature = json.dumps([discipline, target_market, workflow_kind, sequence]).encode()
-        key = "wf_learned_" + hashlib.sha256(signature).hexdigest()[:20]
+        sequence = _sequence(discipline, target_market, workflow_kind, tool_sequence)
+        key = _key(discipline, target_market, workflow_kind, sequence)
         with self._lock:
             used = self._rows.get(used_id)
             if used and used.id != key:
@@ -152,20 +165,78 @@ class WorkflowMemory:
             if key in self._rows:
                 row = replace(self._rows[key], uses=self._rows[key].uses + 1)
             else:
-                learned = [r for r in self._rows.values() if r.source == "online_induced"]
-                if len(learned) >= 20:
-                    del self._rows[min(learned, key=lambda r: (r.uses, r.created_at, r.id)).id]
-                base = next((r for r in SEEDS if r.workflow_kind == workflow_kind), SEEDS[2])
-                en, zh = ((base.name_en, base.name_zh) if workflow_kind != "debrief" else
-                          ("Four-dimension debrief", "四维诊断复盘"))
-                steps = [TOOL_STEPS[t] if t != "render_artifact" else
-                         (base.parameterized_steps_en[-1], base.parameterized_steps_zh[-1]) for t in sequence]
-                row = replace(base, id=key, workflow_kind=workflow_kind, name_en=en, name_zh=zh,
-                              description_en=f"Reuse the {en.lower()} procedure for [DISCIPLINE].",
-                              description_zh=f"在 [DISCIPLINE] 中复用“{zh}”步骤。", discipline=discipline,
-                              target_market=target_market, source="online_induced", uses=1,
-                              created_at=datetime.now(timezone.utc).isoformat(), tool_sequence=sequence,
-                              parameterized_steps_en=tuple(en for en, zh in steps),
-                              parameterized_steps_zh=tuple(zh for en, zh in steps))
+                self._make_room()
+                row = _learned(key, discipline, target_market, workflow_kind, sequence, 1,
+                               datetime.now(timezone.utc).isoformat())
             self._rows[key] = row
             return row
+
+    def _make_room(self):
+        learned = [r for r in self._rows.values() if r.source == "online_induced"]
+        if len(learned) >= 20:
+            del self._rows[min(learned, key=lambda r: (r.uses, r.created_at, r.id)).id]
+
+    def restore(self, payloads):
+        """Reload learned recipes from storage and return how many were accepted.
+
+        Only the context, tool names, counter and timestamp are read. Each recipe is rebuilt
+        from the shipped step vocabulary, so stored prose never reaches a prompt or an export.
+        """
+        accepted = 0
+        for payload in payloads:
+            try:
+                discipline, market = payload["discipline"], payload["target_market"]
+                kind, uses, created = payload["workflow_kind"], payload["uses"], payload["created_at"]
+                sequence = _sequence(discipline, market, kind, payload["tool_sequence"])
+                if type(uses) is not int or not 1 <= uses <= 10**9 or not isinstance(created, str):
+                    raise ValueError
+                datetime.fromisoformat(created)
+            except (KeyError, TypeError, ValueError):
+                continue
+            key = _key(discipline, market, kind, sequence)
+            with self._lock:
+                if key not in self._rows:
+                    self._make_room()
+                self._rows[key] = _learned(key, discipline, market, kind, sequence, uses, created)
+            accepted += 1
+        return accepted
+
+
+def workflow_payload(workflow):
+    """A JSON-ready copy of one recipe."""
+    return {key: list(value) if isinstance(value, tuple) else value for key, value in asdict(workflow).items()}
+
+
+def _sequence(discipline, target_market, workflow_kind, tool_sequence):
+    if discipline not in get_args(Discipline) or target_market not in ("any", "cn", "us"):
+        raise ValueError("Unknown workflow context")
+    allowed = {"roleplay": ROLE_TOOLS, "debrief": DEBRIEF_TOOLS, COPILOT_KIND: COPILOT_TOOLS,
+               **{r.workflow_kind: ARTIFACT_TOOLS for r in SEEDS[:3]}}.get(workflow_kind)
+    if isinstance(tool_sequence, str) or not isinstance(tool_sequence, (list, tuple)):
+        raise ValueError("Unknown workflow tool sequence")
+    observed = tuple(tool_sequence)
+    if not allowed or not observed or len(observed) > 32 or any(t not in allowed for t in observed):
+        raise ValueError("Unknown workflow tool sequence")
+    # Collapse retries. Remember order of first use, never a provider's call IDs.
+    return tuple(dict.fromkeys(observed))
+
+
+def _key(discipline, target_market, workflow_kind, sequence):
+    signature = json.dumps([discipline, target_market, workflow_kind, sequence]).encode()
+    return "wf_learned_" + hashlib.sha256(signature).hexdigest()[:20]
+
+
+def _learned(key, discipline, target_market, workflow_kind, sequence, uses, created_at):
+    base = next((r for r in SEEDS if r.workflow_kind == workflow_kind), SEEDS[2])
+    en, zh = {"debrief": ("Four-dimension debrief", "四维诊断复盘"),
+              COPILOT_KIND: ("Autonomous career copilot plan", "自主求职助手计划")}.get(
+                  workflow_kind, (base.name_en, base.name_zh))
+    steps = [TOOL_STEPS[t] if t != "render_artifact" else
+             (base.parameterized_steps_en[-1], base.parameterized_steps_zh[-1]) for t in sequence]
+    return replace(base, id=key, workflow_kind=workflow_kind, name_en=en, name_zh=zh,
+                   description_en=f"Reuse the {en.lower()} procedure for [DISCIPLINE].",
+                   description_zh=f"在 [DISCIPLINE] 中复用“{zh}”步骤。", discipline=discipline,
+                   target_market=target_market, source="online_induced", uses=uses,
+                   created_at=created_at, tool_sequence=sequence,
+                   parameterized_steps_en=tuple(en for en, zh in steps),
+                   parameterized_steps_zh=tuple(zh for en, zh in steps))

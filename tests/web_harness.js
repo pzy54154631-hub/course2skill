@@ -1057,5 +1057,9 @@ async function checkArtifactWorkspace() {
   assert.match(el('slide-status').textContent, /diagnostic/);
 }
 
-main().then((out) => { process.stdout.write(JSON.stringify(out)); })
-  .catch((error) => { process.stderr.write(String(error && error.stack || error)); process.exit(1); });
+if (require.main === module) {
+  main().then((out) => { process.stdout.write(JSON.stringify(out)); })
+    .catch((error) => { process.stderr.write(String(error && error.stack || error)); process.exit(1); });
+} else {
+  module.exports = {createShared, createTab, elements, buttons, tick};
+}

@@ -28,8 +28,10 @@
 
 ```sh
 docker build -t course2skill .
-docker run --rm -p 8000:8000 course2skill
+docker run --rm -p 8000:8000 -v course2skill-data:/data course2skill
 ```
+
+镜像默认设置 `COURSE2SKILL_DB_PATH=/data/workspaces.sqlite3`，`/data` 归镜像内的非 root 用户（uid 10001）所有。按上面的命令挂载卷后，容器重启仍可载入 Copilot 工作区、对话、岗位差距报告和已学习的工作流；不挂载时数据随容器删除。若该文件无法打开，服务会记录一条警告并改用内存存储，界面和 `GET /api/workspaces`（`"persistent": false`）会如实显示。使用 `--env-file .env` 时请保持 `COURSE2SKILL_DB_PATH` 为注释状态，空值会覆盖镜像默认值。
 
 打开 `http://localhost:8000`。如需在线模式，在网页的模型设置中选择服务商，或复制 [.env.example](.env.example) 为 `.env`，在镜像名前加上 `--env-file .env`。模型名称应使用账号可用的 ID。
 
@@ -110,6 +112,14 @@ python -m eval.run_randomized_eval_design
 在图谱中用中文课程名搜索，或导入 SyllabusGuard 的公开概念 ID。在桥接面板可直接进入诊断，也可展开假设卡片和关联开源任务。查看卡片会记录该技能族的提示暴露。开源任务库可按类别和技能族筛选，条目附原始出处与许可说明。
 
 语言选择器与双语术语表分别设置。在沟通练习中启用国内校招支持，即可查看招聘日历并选择四个业务面试场景。在线辅导支持 DeepSeek、通义千问、月之暗面和智谱。离线导出、Apple Silicon 和 CUDA 微调步骤见[训练指南](training/README.md)。
+
+## 求职 Copilot、岗位差距分析与工作区
+
+`POST /api/agent/chat` 接收中文或英文的求职目标，单轮最多调用八次工具：课程映射、假设差异、开源基准匹配、岗位与简历差距分析（`analyze_jd_and_resume_gap`）、反事实压力测试、EVSI 下一步探测、职业交付稿和 PMRC 幻灯片。配置在线模型时由模型通过 `tool_calls` 选择工具，最多五轮。未配置、模型出错或工具参数无效时，改由确定性规划器完成，`telemetry.mode` 会标明 `offline_planner`、`live_llm` 或 `offline_fallback`。仅对 HTTP 429、502、503、504 和超时做最多两次带抖动的指数退避重试。`POST /api/agent/stream` 以 SSE 返回同一轮结果，事件顺序为 `plan`、每步的 `tool_call` 与 `tool_result`、`critic`、`workflow`、`delta`、`deliverables`、`done`。
+
+`POST /api/agent/jd-gap` 对照公开岗位描述（`jd_text`，最多 10,000 字符）、已修课程和项目经历（最多 6,000 字符），返回匹配的技能路径与假设差异、工具前置要求、开源练习基准、STAR 改写、七天冲刺计划和 Markdown 报告。没有实测数字的经历保留 `[your metric]` 占位符。报告不给出录用、薪资或准备度数字，涉及工作许可时保留 DSO/ISSS 提示。会话中存在未提交或未评分的诊断测验时，以上接口返回 HTTP 409。
+
+工作区接口为 `GET /api/workspaces`、`POST /api/workspaces`、`GET /api/workspaces/{workspace_id}` 和 `DELETE /api/workspaces/{workspace_id}`。请求中带上 `workspace_id` 才会保存对话、工具轨迹、交付稿和报告，岗位描述原文不保存。默认仅存于内存。设置 `COURSE2SKILL_DB_PATH` 或运行 `course2skill serve --db-path career.db` 后写入本地 SQLite 文件，重启后仍可读取。工作区列表不区分访问者，适合本地单用户使用，对外共享部署前请先加访问控制。命令行可用 `course2skill copilot "<目标>"`。
 
 ## Model Card 与边界声明
 

@@ -12,6 +12,7 @@ Use the interpreter with Course2Skill installed (`python -m pip install .` from 
 2. Explain the selected five-part assumption change and name the external skills the course leaves open. Keep role relevance distinct from measured performance. The six DS/math families also have Far-before-Near diagnostic cases. During a battery, defer coaching for its unscored families and stay in the same server session.
 3. Call `generate_career_artifact` with the returned `family_id`, its `discipline`, an `artifact_type` (`interview_prep`, `resume_star`, or `study_plan_7day`), `target_market` (`cn`, `us`, or `global`) and `ui_language` (`zh-CN` or `en-US`). Display the returned Markdown. For a STAR draft, use only a student's own brief project description in `user_project_notes`. Leave unverified results as placeholders. Never send graded work, grades, solutions, syllabus attachments or mastery priors.
 4. For a mock interview, call `stakeholder_mock_interview` with a public scenario, persona and the student's new answer. For example, use `cn_project_depth_defense` and `hiring_manager` for a China project review, or `logging_schema_migration` and `product_manager` for a stakeholder tradeoff. Pass up to twelve prior user/assistant turns in `history`. Retain any returned DSO notice.
+5. To compare a posting with the student's experience, call `analyze_jd_and_resume_gap` with the public `jd_text` (up to 10,000 characters) and, optionally, `completed_courses`, the student's own `project_bullets`, `target_market` and `ui_language`. It returns up to three matched pathways with their assumption changes, tooling the posting names or implies, open-source practice benchmarks, STAR rewrites, a seven-day sprint and a Markdown report. Keep every `[your metric]` placeholder until the student supplies a number they measured. The report gives no hiring, pay or readiness figure, so add none.
 
 ## Counterfactual stress test and sequential EVSI (DeltaTransfer-Bench)
 
@@ -33,8 +34,13 @@ course2skill artifact cs_db_to_distributed_consistency study_plan_7day --ui-lang
 course2skill lab simulate cs_dsa_to_production_latency --level L1 --severity 1.0
 course2skill lab simulate ece_control_to_sensor_drift --level L3 --seed 7 --ui-language zh-CN
 course2skill lab benchmark
+course2skill copilot "I took Data Structures. Prep me for backend interviews and build a 7-day plan."
 ```
 
 `lab simulate` prints one simulator run as JSON. `lab benchmark` prints the compact summary of the reproducible ablation report (48 simulator tasks and 2,500 paired synthetic episodes, provenance `synthetic_ablation_and_executable_simulator`). Its reference policies are scripted rules on simulator telemetry, not learners or language models. The Counterfactual lab tab of `course2skill serve` shows the same simulator, belief steps and summary interactively.
 
+`copilot` plans and runs several of these tools for one goal and prints the reply. Add `--jd-file` for a posting, `--json` for the full turn, and `--db-path` to keep the turn in a local SQLite workspace.
+
 For an interactive stakeholder conversation without MCP, run `course2skill serve` and use the Practice tab. Offline generation is the default. A configured live provider receives the submitted practice text.
+
+Open **Career copilot** (step 5) for a streamed multi-tool conversation or a bilingual JD and resume gap report. Create a named workspace before sending a turn or analyzing a posting to save the results. Set `COURSE2SKILL_DB_PATH` to a SQLite file before starting the server to load saved conversations, tool traces and Markdown reports across restarts. The Docker image already sets it to `/data/workspaces.sqlite3`, so mounting a volume at `/data` is enough.

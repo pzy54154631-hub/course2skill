@@ -24,15 +24,26 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+# Marked classroom artifacts. The free-text channels are for fresh public-case practice.
+_CLASSROOM_RECORD = re.compile(
+    r"\b(?:graded homework|homework[ _](?:prompt|solution|text)|assignment[ _](?:solution|text)|"
+    r"syllabus[ _](?:attachment|text)|(?:classroom[ _])?bkt[ _](?:mastery|prior)|"
+    r"(?:homework|syllabus|grades?|gpa)\s*[:=])|"
+    r"(?:已批改作业|作业(?:原文|题目|答案)|课程大纲附件|课堂掌握度先验)|"
+    r"(?:作业|成绩|绩点|教学大纲|课程大纲|BKT掌握度)\s*[:：=]", re.I)
+
+
 def _practice_text(value: str) -> str:
-    # The free-text channel is for fresh public-case practice. Reject marked classroom
-    # artifacts here, including in conversation history, before any provider call.
-    if re.search(r"\b(?:graded homework|homework[ _](?:prompt|solution|text)|assignment[ _](?:solution|text)|"
-                 r"syllabus[ _](?:attachment|text)|(?:classroom[ _])?bkt[ _](?:mastery|prior)|"
-                 r"(?:homework|syllabus|grades?|gpa)\s*[:=])|"
-                 r"(?:已批改作业|作业(?:原文|题目|答案)|课程大纲附件|课堂掌握度先验)|"
-                 r"(?:作业|成绩|绩点|教学大纲|课程大纲|BKT掌握度)\s*[:：=]", value, re.I):
+    # Reject marked classroom artifacts here, including in conversation history, before
+    # any provider call.
+    if _CLASSROOM_RECORD.search(value):
         raise ValueError("Submit only your own new practice response to the public scenario")
+    return value
+
+
+def _public_posting(value: str) -> str:
+    if _CLASSROOM_RECORD.search(value):
+        raise ValueError("Paste only the public job description, without homework, grade or GPA records")
     return value
 
 
@@ -58,6 +69,74 @@ class ArtifactRequest(StrictModel):
     battery_id: Text | None = None
     active_unscored_families: list[Text] = Field(default_factory=list, max_length=256)
     ui_language: Literal["zh-CN", "en-US"] = "en-US"
+
+
+Market = Literal["cn", "us", "global"]
+Language = Literal["en-US", "zh-CN"]
+JD_TEXT_LIMIT = 10000
+BULLET_TEXT_LIMIT = 6000
+JobDescription = Annotated[str, Field(min_length=1, max_length=JD_TEXT_LIMIT, pattern=r"\S"),
+                           AfterValidator(_public_posting)]
+ShortLabel = Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S"), AfterValidator(_practice_text)]
+ProjectBullet = Annotated[str, Field(min_length=1, max_length=1500, pattern=r"\S"), AfterValidator(_practice_text)]
+ProjectBullets = Annotated[str, Field(min_length=1, max_length=BULLET_TEXT_LIMIT, pattern=r"\S"),
+                           AfterValidator(_practice_text)]
+CopilotText = Annotated[str, Field(min_length=1, max_length=12000, pattern=r"\S"), AfterValidator(_practice_text)]
+WorkspaceRef = Annotated[str, Field(pattern=r"^ws_[A-Za-z0-9_-]{8,64}$")]
+
+
+class WorkspaceCreate(StrictModel):
+    """A named place where one student keeps Copilot turns and JD gap reports."""
+    title: Annotated[str, Field(min_length=1, max_length=120, pattern=r"\S"),
+                     AfterValidator(_practice_text)] = "Career workspace"
+    discipline: Discipline = "all"
+    target_market: Market = "global"
+    target_role: Annotated[str, Field(max_length=120), AfterValidator(_practice_text)] = ""
+    ui_language: Language = "en-US"
+
+
+class JDGapRequest(StrictModel):
+    """A public job description, with optional course titles and the student's own bullets."""
+    jd_text: JobDescription = Field(description="Public job description in English or Chinese.")
+    completed_courses: list[ShortLabel] = Field(
+        default_factory=list, max_length=24, description="Public course titles or codes. Never grades.")
+    project_bullets: list[ProjectBullet] | ProjectBullets | None = Field(
+        default=None, description="The student's own resume or project bullets, as a list or as "
+                                  "text with one bullet per line.")
+    target_market: Market = "global"
+    ui_language: Language = "en-US"
+    workspace_id: WorkspaceRef | None = Field(
+        default=None, description="Save the report to this workspace.")
+    battery_id: Text | None = None
+    active_unscored_families: list[Text] = Field(default_factory=list, max_length=256)
+
+    @model_validator(mode="after")
+    def bounded_bullets(self):
+        bullets = self.project_bullets
+        if isinstance(bullets, list) and (len(bullets) > 24 or sum(map(len, bullets)) > BULLET_TEXT_LIMIT):
+            raise ValueError("Send at most 24 project bullets and 6,000 characters in total")
+        return self
+
+
+class CopilotTurn(StrictModel):
+    role: Literal["user", "assistant"]
+    content: CopilotText
+
+
+class CopilotRequest(StrictModel):
+    """One goal for the autonomous career copilot."""
+    message: PracticeText
+    history: list[CopilotTurn] = Field(default_factory=list, max_length=12)
+    discipline: Discipline = "all"
+    target_market: Market = "global"
+    ui_language: Language = "en-US"
+    workspace_id: WorkspaceRef | None = Field(
+        default=None, description="Save this turn to the workspace and continue from its history.")
+    jd_text: JobDescription | None = None
+    project_notes: PracticeText | None = Field(
+        default=None, description="The student's own project summary or resume bullets.")
+    battery_id: Text | None = None
+    active_unscored_families: list[Text] = Field(default_factory=list, max_length=256)
 
 
 class SlideDeckRequest(StrictModel):

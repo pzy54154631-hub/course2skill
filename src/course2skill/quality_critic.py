@@ -17,6 +17,14 @@ OUTCOME_CLAIM = re.compile(
     r"job[\s_-]*(?:ready|readiness)|employment[\s_-]*probability|"
     r"(?:guarantee\w*|certain|definitely|for\s+sure|will\s+(?:get|land|secure)|'ll\s+(?:get|land|secure)).{0,80}(?:interview|offer|hired|job|role)|"
     r"(?:interview|offer|employment|job|role).{0,40}(?:guaranteed|probability|chance|for\s+sure)", re.I | re.S)
+# A pay figure is a forecast the public graph cannot support, in a draft or a reply.
+SALARY_CLAIM = re.compile(
+    r"(?:salar(?:y|ies)|compensation|total\s+comp|base\s+pay|pay\s+(?:raise|bump|range)|signing\s+bonus)"
+    r".{0,40}(?:[$¥￥€£]\s*\d|\d[\d,.]*\s*(?:k\b|%|usd|rmb|万|元))|"
+    r"(?:[$¥￥€£]\s*\d[\d,.]*\s*k?|\d[\d,.]*\s*(?:k\b|万|元)).{0,40}(?:salar(?:y|ies)|compensation|offer|package)|"
+    r"(?:薪资|年薪|月薪|薪酬|薪水|总包|涨薪|起薪).{0,16}\d|\d[\d,.]*\s*(?:k|万|元).{0,12}(?:薪|总包|offer)|"
+    r"(?:expected|predicted|estimated|projected)\s+(?:salar(?:y|ies)|compensation|pay)|预期薪资|薪资预测|预测薪资",
+    re.I | re.S)
 
 CRITERIA = (
     ("production_specificity", "Production failure and verification", "生产失效与验证"),

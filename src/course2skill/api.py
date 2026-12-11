@@ -1,22 +1,27 @@
 """REST API and static host for the zero-build web client."""
 
+import json
+import sqlite3
 from typing import Any, Literal
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from . import __version__, services
+from . import __version__, autonomous_agent, services
 from .graph_engine import DATA_ROOT
 from .llm_client import LLMClient, ProviderError
 from .schemas import (
-    ArtifactRequest, DebriefRequest, Discipline, LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest,
-    RoleplayRequest, SlideDeckRequest, SlideDeckRefineRequest,
+    ArtifactRequest, CopilotRequest, DebriefRequest, Discipline, JDGapRequest, LabEvaluateRequest,
+    LabEVSIStepRequest, LabSimulateRequest, RoleplayRequest, SlideDeckRequest, SlideDeckRefineRequest,
+    WorkspaceCreate,
 )
+from .workspace_store import WorkspaceNotFound
 
 WEB_ROOT = DATA_ROOT / "web"
+STORAGE_UNAVAILABLE = "Workspace storage is unavailable"
 
 app = FastAPI(
     title="Course2Skill",
@@ -38,6 +43,12 @@ async def invalid_request(request: Request, exc: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": errors})
 
 
+@app.exception_handler(sqlite3.Error)
+async def storage_unavailable(request: Request, exc: sqlite3.Error):
+    # A full disk or a failing volume. The driver's message can name server paths, so it stays out.
+    return JSONResponse(status_code=503, content={"detail": STORAGE_UNAVAILABLE})
+
+
 def _run(operation, *args):
     try:
         return operation(*args)
@@ -50,6 +61,8 @@ def _run(operation, *args):
             for e in exc.errors(include_input=False, include_url=False, include_context=False)]) from None
     except services.DebriefLocked as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
+    except WorkspaceNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
     except ProviderError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from None
     except ValueError as exc:
@@ -100,12 +113,15 @@ def battery_roster(request: services.RosterRequest):
     return _run(services.battery_roster, request)
 
 
-def _coach_session(http: Request, response: Response):
-    cookie = http.cookies.get("c2s_practice")
-    owner = services.establish_coach_session(cookie)
-    if cookie != owner:
+def _issue_cookie(http: Request, response: Response, owner: str):
+    if http.cookies.get("c2s_practice") != owner:
         response.set_cookie("c2s_practice", owner, httponly=True, samesite="strict",
                             secure=http.url.scheme == "https", path="/api")
+
+
+def _coach_session(http: Request, response: Response):
+    owner = services.establish_coach_session(http.cookies.get("c2s_practice"))
+    _issue_cookie(http, response, owner)
     response.headers["Cache-Control"] = "no-store"
     return owner
 
@@ -210,14 +226,90 @@ def agent_workflow_skill(workflow_id: str, http: Request, response: Response):
 
 @app.delete("/api/agent/workflows/{workflow_id}")
 def delete_agent_workflow(workflow_id: str, http: Request, response: Response):
-    memory = _run(services.workflow_memory, _coach_session(http, response))
+    owner = _coach_session(http, response)
+    _run(services.workflow_memory, owner)
     try:
-        memory.delete(workflow_id)
+        services.forget_workflow(owner, workflow_id)
     except KeyError:
         raise HTTPException(404, "Unknown workflow") from None
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return {"deleted": workflow_id}
+
+
+@app.post("/api/agent/jd-gap")
+def agent_jd_gap(request: JDGapRequest, http: Request, response: Response):
+    return _run(services.agent_jd_gap, request, _coach_session(http, response),
+                lambda: LLMClient.configured(http.headers))
+
+
+def _copilot_events(request: CopilotRequest, http: Request, owner: str):
+    """A started Copilot turn. Validation and the diagnostic lock are settled before any output."""
+    events = autonomous_agent.stream_career_copilot(
+        **services.copilot_arguments(request), owner=owner, client=LLMClient.configured(http.headers))
+    return next(events), events
+
+
+@app.post("/api/agent/chat")
+def agent_chat(request: CopilotRequest, http: Request, response: Response):
+    owner = _coach_session(http, response)
+
+    def turn():
+        first, events = _copilot_events(request, http, owner)
+        return [first, *events][-1]["data"]
+    return _run(turn)
+
+
+def _sse(name: str, data: dict) -> str:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False, allow_nan=False)}\n\n"
+
+
+@app.post("/api/agent/stream")
+def agent_stream(request: CopilotRequest, http: Request):
+    owner = services.establish_coach_session(http.cookies.get("c2s_practice"))
+    first, events = _run(_copilot_events, request, http, owner)
+
+    def frames():
+        yield _sse(first["event"], first["data"])
+        try:
+            for record in events:
+                yield _sse(record["event"], record["data"])
+        except services.DebriefLocked as exc:  # A battery opened while the turn was running.
+            yield _sse("error", {"status": 409, "detail": str(exc)})
+        except WorkspaceNotFound as exc:
+            yield _sse("error", {"status": 404, "detail": str(exc)})
+        except sqlite3.Error:
+            yield _sse("error", {"status": 503, "detail": STORAGE_UNAVAILABLE})
+        except Exception:  # The stream has started, so report in-band without internals.
+            yield _sse("error", {"status": 500, "detail": "The copilot turn could not be completed"})
+
+    stream = StreamingResponse(frames(), media_type="text/event-stream",
+                               headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    _issue_cookie(http, stream, owner)
+    return stream
+
+
+@app.get("/api/workspaces")
+def workspaces(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return services.workspace_list()
+
+
+@app.post("/api/workspaces", status_code=201)
+def workspace_create(request: WorkspaceCreate, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return _run(services.workspace_create, request)
+
+
+@app.get("/api/workspaces/{workspace_id}")
+def workspace_detail(workspace_id: str, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return _run(services.workspace_detail, workspace_id)
+
+
+@app.delete("/api/workspaces/{workspace_id}")
+def workspace_delete(workspace_id: str):
+    return _run(services.workspace_delete, workspace_id)
 
 
 @app.get("/api/lab/scenarios")

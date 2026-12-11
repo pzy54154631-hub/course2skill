@@ -109,7 +109,7 @@ def test_catalog_filters_and_public_sources():
 def test_china_presets(preset):
     url, model = LLM_PRESETS[preset]
     if preset == "deepseek":
-        assert model == "deepseek-flash"
+        assert model == "deepseek-chat"
     assert validate_llm_base_url(url) == url
     config = LLMClient.configured({"x-llm-preset": preset, "x-llm-api-key": "example-secret"})
     assert (config.base_url, config.model) == (url, model)

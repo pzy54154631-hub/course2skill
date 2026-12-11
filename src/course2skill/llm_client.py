@@ -4,8 +4,10 @@ import ipaddress
 import json
 import logging
 import os
+import random
 import re
 import socket
+import time
 from contextvars import ContextVar
 from urllib.parse import urlsplit
 
@@ -24,8 +26,36 @@ for _logger in ("httpx", "httpcore.connection", "httpcore.http11", "httpcore.htt
     logging.getLogger(_logger).addFilter(lambda record: not _PROVIDER_REQUEST.get())
 
 
+MAX_RESPONSE_BYTES = 256_000
+MAX_TOOL_CALLS = 8
+# Statuses and transport faults worth a second attempt. Client errors and URL validation
+# failures describe the request itself, so repeating them cannot help.
+RETRY_STATUSES = frozenset({429, 502, 503, 504})
+_TRANSIENT_ERRORS = (httpx.TimeoutException, httpx.RemoteProtocolError, httpx.ReadError)
+DEFAULT_MAX_RETRIES = 2
+DEFAULT_RETRY_DELAY_BASE = 0.25
+RETRY_BUDGET_SECONDS = 40.0
+_FAILED = "Provider request failed. Check the URL, model and credentials."
+
+
 class ProviderError(ValueError):
-    """Safe to display. Never includes headers, prompts, URLs or response bodies."""
+    """Safe to display. Never includes headers, prompts, URLs or response bodies.
+
+    `kind` tells a caller with an offline route why the provider was unusable:
+    transient, rejected, invalid_response, or failed.
+    """
+
+    def __init__(self, message=_FAILED, *, kind="failed"):
+        super().__init__(message)
+        self.kind = kind
+
+
+class _Transient(Exception):
+    """One retryable attempt. Carries the provider's bounded Retry-After hint, if any."""
+
+    def __init__(self, retry_after=0.0):
+        super().__init__()
+        self.retry_after = retry_after
 
 
 def _public_ip(address):
@@ -74,7 +104,7 @@ LLM_PRESETS = {
     "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
     "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
     "ollama": ("http://localhost:11434/v1", "qwen2.5"),
-    "deepseek": ("https://api.deepseek.com/v1", "deepseek-flash"),
+    "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat"),
     "qwen": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
     "kimi": ("https://api.moonshot.cn/v1", "moonshot-v1-8k"),
     "glm": ("https://open.bigmodel.cn/api/paas/v4", "glm-4-plus"),
@@ -100,7 +130,17 @@ class _PinnedTransport(httpx.HTTPTransport):
 
 class LLMClient:
     def __init__(self, *, base_url: str | None = None, model: str | None = None,
-                 api_key: str | None = None, transport=None):
+                 api_key: str | None = None, transport=None, max_retries: int | None = None,
+                 retry_delay_base: float | None = None):
+        max_retries = DEFAULT_MAX_RETRIES if max_retries is None else max_retries
+        retry_delay_base = DEFAULT_RETRY_DELAY_BASE if retry_delay_base is None else retry_delay_base
+        if type(max_retries) is not int or not 0 <= max_retries <= 5:
+            raise ValueError("max_retries must be an integer from 0 to 5")
+        if isinstance(retry_delay_base, bool) or not isinstance(retry_delay_base, (int, float)) \
+                or not 0 <= retry_delay_base <= 10:
+            raise ValueError("retry_delay_base must be a number of seconds from 0 to 10")
+        self.max_retries, self.retry_delay_base = max_retries, float(retry_delay_base)
+        self.last_call = {"retry_count": 0, "elapsed_ms": 0}
         if base_url and (not model or not _MODEL.fullmatch(model)):
             raise ValueError("A valid provider model ID is required for online generation")
         if api_key and (not api_key.isascii() or any(ord(c) < 33 or ord(c) > 126 for c in api_key)
@@ -146,30 +186,121 @@ class LLMClient:
         return {"configured": bool(self.base_url), "model": self.model,
                 "host": urlsplit(self.base_url).hostname if self.base_url else None}
 
-    def _completion(self, messages, **options):
-        if not self.base_url:
-            raise ValueError("Choose a live provider first")
-        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
-        token = _PROVIDER_REQUEST.set(True)
+    def _attempt(self, headers, payload):
+        """One request. Raises _Transient for a retryable status or transport fault."""
         try:
             with httpx.Client(transport=self._transport or _PinnedTransport(trust_env=False),
                               timeout=25, follow_redirects=False, trust_env=False) as client:
                 with client.stream("POST", self.base_url + "/chat/completions", headers=headers,
-                                   json={"model": self.model, "messages": messages, **options}) as response:
+                                   json=payload) as response:
+                    if response.status_code in RETRY_STATUSES:
+                        try:
+                            hint = float(response.headers.get("retry-after", "0"))
+                        except ValueError:
+                            hint = 0.0
+                        raise _Transient(hint if hint > 0 else 0.0)  # `_exchange` caps the wait.
                     response.raise_for_status()
                     body = bytearray()
                     for chunk in response.iter_bytes():
                         body.extend(chunk)
-                        if len(body) > 256_000:
-                            raise ProviderError("Provider response exceeded the limit")
-            message = json.loads(body)["choices"][0]["message"]
-            if not isinstance(message, dict) or (self._key and self._key in json.dumps(message, ensure_ascii=False)):
-                raise ValueError
-            return message
+                        if len(body) > MAX_RESPONSE_BYTES:
+                            raise ProviderError("Provider response exceeded the limit", kind="invalid_response")
+        except _TRANSIENT_ERRORS:
+            raise _Transient() from None
+        return body
+
+    def _exchange(self, messages, **options):
+        """Send one chat completion with bounded, jittered retries. Returns the decoded body."""
+        if not self.base_url:
+            raise ValueError("Choose a live provider first")
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        payload = {"model": self.model, "messages": messages, **options}
+        started, retries = time.perf_counter(), 0
+        token = _PROVIDER_REQUEST.set(True)
+        try:
+            while True:
+                try:
+                    body = self._attempt(headers, payload)
+                    break
+                except _Transient as fault:
+                    if retries >= self.max_retries or time.perf_counter() - started > RETRY_BUDGET_SECONDS:
+                        raise ProviderError(kind="transient") from None
+                    # Exponential backoff with jitter. A Retry-After hint may lengthen the wait
+                    # up to the same cap, so a provider cannot hold a worker indefinitely.
+                    backoff = self.retry_delay_base * 2 ** retries * (1 + random.random() / 4)
+                    delay = min(self.retry_delay_base * 10, max(backoff, fault.retry_after))
+                    retries += 1
+                    if delay > 0:
+                        time.sleep(delay)
+            try:
+                data = json.loads(body)
+                message = data["choices"][0]["message"]
+                if not isinstance(message, dict) or (
+                        self._key and self._key in json.dumps(message, ensure_ascii=False)):
+                    raise ValueError
+            except (ValueError, TypeError, LookupError, RecursionError):
+                raise ProviderError(kind="invalid_response") from None
+            return data, message
+        except ProviderError as exc:
+            raise ProviderError(kind=exc.kind) from None
+        except httpx.HTTPStatusError:
+            raise ProviderError(kind="rejected") from None
         except (httpx.HTTPError, OSError, ValueError, TypeError, LookupError, RecursionError):
-            raise ProviderError("Provider request failed. Check the URL, model and credentials.") from None
+            raise ProviderError() from None
         finally:
+            self.last_call = {"retry_count": retries,
+                              "elapsed_ms": round((time.perf_counter() - started) * 1000)}
             _PROVIDER_REQUEST.reset(token)
+
+    def _completion(self, messages, **options):
+        return self._exchange(messages, **options)[1]
+
+    def complete_with_tools(self, messages, tools=None, *, tool_choice=None, temperature=None,
+                            max_tokens=None):
+        """One OpenAI-compatible completion that may answer or request function tools.
+
+        Returns the text, the validated `tool_calls` in wire form, token usage and the
+        retry telemetry. Tool arguments stay as the provider's JSON string, for the caller
+        to parse against its own schemas.
+        """
+        options = {}
+        if tools:
+            options["tools"] = list(tools)
+            if tool_choice is not None:
+                options["tool_choice"] = tool_choice
+        if temperature is not None:
+            options["temperature"] = temperature
+        if max_tokens is not None:
+            options["max_tokens"] = max_tokens
+        data, message = self._exchange(list(messages), **options)
+        content = message.get("content")
+        calls = message.get("tool_calls") or []
+        try:
+            if content is not None and not isinstance(content, str):
+                raise ValueError
+            if not isinstance(calls, list) or len(calls) > MAX_TOOL_CALLS:
+                raise ValueError
+            tool_calls, seen = [], set()
+            for call in calls:
+                ident, function = call["id"], call["function"]
+                name, arguments = function["name"], function["arguments"]
+                if (call.get("type", "function") != "function" or not isinstance(ident, str)
+                        or not ident or len(ident) > 200 or ident in seen
+                        or not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_\-]{1,64}", name)
+                        or not isinstance(arguments, str)):
+                    raise ValueError
+                seen.add(ident)
+                tool_calls.append({"id": ident, "type": "function",
+                                   "function": {"name": name, "arguments": arguments}})
+        except (ValueError, TypeError, LookupError):
+            raise ProviderError(kind="invalid_response") from None
+        usage = data.get("usage") if isinstance(data, dict) else None
+        usage = {key: usage[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                 if type(usage.get(key)) is int and usage[key] >= 0} if isinstance(usage, dict) else {}
+        reported = data.get("model")
+        model = reported if isinstance(reported, str) and _MODEL.fullmatch(reported) else self.model
+        return {"content": content, "tool_calls": tool_calls, "usage": usage, "model": model,
+                **self.last_call}
 
     def test_connection(self):
         message = self._completion([{"role": "user", "content": "Reply with OK."}])

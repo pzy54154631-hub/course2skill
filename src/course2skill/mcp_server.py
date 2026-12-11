@@ -15,7 +15,8 @@ from pydantic import ValidationError
 from . import __version__, services
 from .llm_client import LLMClient
 from .schemas import (
-    ArtifactRequest, LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest, RoleplayRequest,
+    ArtifactRequest, JDGapRequest, LabEvaluateRequest, LabEVSIStepRequest, LabSimulateRequest,
+    RoleplayRequest,
 )
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -129,7 +130,15 @@ def career_tools():
                 "external_tooling_gap by one pass or fail probe outcome, then compare the loss-aware "
                 "two-step EVSI recommendation with the Shannon entropy-greedy one. Pass probabilities, "
                 "probe costs and losses are design assumptions, not learner estimates.",
-                LabEVSIStepRequest, services.lab_evsi_step)}
+                LabEVSIStepRequest, services.lab_evsi_step),
+            "analyze_jd_and_resume_gap": _modeled(
+                "Compare a public job description, in English or Chinese, with the 12 skill pathways "
+                "and the student's own project bullets. Returns the matched pathways with their "
+                "assumption deltas, external tooling prerequisites, open-source practice benchmarks, "
+                "STAR rewrites that keep [your metric] for any result the student has not measured, a "
+                "seven-day sprint for the cn, us or global market, and a Markdown report. Hiring "
+                "outcomes, pay and readiness are never estimated.",
+                JDGapRequest, lambda req: services.agent_jd_gap(req, owner, LLMClient.configured))}
 
 
 def _error(request_id, code: int, message: str) -> dict:

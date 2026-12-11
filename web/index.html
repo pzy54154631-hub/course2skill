@@ -54,6 +54,8 @@
     <a href="#practice" data-view="practice"><span class="step-num">3</span>Practice interview and workplace</a>
     <span class="step-arrow" aria-hidden="true">→</span>
     <a href="#lab" data-view="lab"><span class="step-num">4</span>Counterfactual lab</a>
+    <span class="step-arrow" aria-hidden="true">→</span>
+    <a href="#copilot" data-view="copilot"><span class="step-num">5</span>Career copilot</a>
   </nav>
 
   <div class="page-wash">
@@ -399,6 +401,62 @@
           <span class="badge synthetic" id="lab-provenance" data-verbatim></span>
         </div>
         <div id="lab-ablation" class="stack"></div>
+      </div>
+    </section>
+    <section id="view-copilot" class="view" aria-labelledby="copilot-title" hidden>
+      <div class="view-head">
+        <h2 id="copilot-title">Career copilot</h2>
+        <p>Bring a course or a public job posting. Build interview practice, a project narrative, and a plan you can test.</p>
+      </div>
+      <section class="card workspace-bar" aria-labelledby="workspace-heading">
+        <div class="card-head"><h3 id="workspace-heading">Career workspace</h3>
+          <span class="badge" id="workspace-active">Unsaved thread</span></div>
+        <p class="footnote">Create a workspace before starting a conversation to save its turns and reports.</p>
+        <form id="workspace-form" class="copilot-fields">
+          <label>Workspace title<input id="workspace-title" required maxlength="120" placeholder="Summer research applications"></label>
+          <label>Discipline<select id="workspace-discipline"></select></label>
+          <label>Target market<select id="workspace-market"></select></label>
+          <label>Target role<input id="workspace-role" maxlength="120" placeholder="Research analyst"></label>
+          <button class="btn primary" type="submit" id="workspace-save">Save Workspace</button>
+        </form>
+        <div class="workspace-library">
+          <label>Saved workspaces<select id="workspace-list"></select></label>
+          <div id="workspace-badges" class="chips"></div>
+          <div class="button-row"><button type="button" class="btn" id="workspace-load">Load</button>
+            <button type="button" class="btn" id="workspace-delete">Delete</button></div>
+        </div>
+        <p class="footnote" id="workspace-storage"></p>
+        <p id="workspace-status" role="status"></p>
+      </section>
+      <div class="copilot-columns">
+        <section class="card copilot-chat" aria-labelledby="chat-heading">
+          <div class="card-head"><h3 id="chat-heading">Copilot conversation</h3>
+            <button class="btn small" type="button" id="copilot-new">New Thread</button></div>
+          <div id="copilot-prompts" class="prompt-chips" role="group" aria-label="Start with a prompt"></div>
+          <div id="copilot-turns" class="stack"></div>
+          <form id="copilot-form" class="stack-sm">
+            <label>Your goal<textarea id="copilot-message" rows="3" required maxlength="4000" placeholder="Which course or project would you like to build on?"></textarea></label>
+            <div class="copilot-fields">
+              <label>Discipline<select id="copilot-discipline"></select></label>
+              <label>Target market<select id="copilot-market"></select></label>
+            </div>
+            <label class="attach-jd"><input type="checkbox" id="copilot-attach">Include the posting and project bullets from the JD analyzer</label>
+            <button type="submit" class="btn primary" id="copilot-send">Send to Copilot</button>
+          </form>
+          <p id="copilot-status" role="status"></p>
+        </section>
+        <section class="card copilot-analyzer" aria-labelledby="jd-heading">
+          <h3 id="jd-heading">JD &amp; resume gap analyzer</h3>
+          <form id="jd-form" class="stack-sm">
+            <label>Public job description<textarea id="jd-text" rows="5" required maxlength="10000" placeholder="Paste the posting in English or Chinese"></textarea></label>
+            <label>Completed courses<textarea id="jd-courses" rows="2" placeholder="Course titles or codes, one per line"></textarea></label>
+            <label>Project or resume bullets<textarea id="jd-bullets" rows="3" maxlength="6000" placeholder="Describe your own contribution, one bullet per line"></textarea></label>
+            <label>Target market<select id="jd-market"></select></label>
+            <button type="submit" class="btn primary" id="jd-analyze">Analyze JD &amp; Upgrade STAR</button>
+          </form>
+          <p id="jd-status" role="status"></p>
+          <div id="jd-reports" class="stack"></div>
+        </section>
       </div>
     </section>
   </main>

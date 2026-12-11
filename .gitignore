@@ -8,3 +8,6 @@ pytest-cache-files-*/
 .DS_Store
 Thumbs.db
 training/runs/
+*.db
+*.db-wal
+*.db-shm
