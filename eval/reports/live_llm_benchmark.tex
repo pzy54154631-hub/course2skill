@@ -1,0 +1,31 @@
+% Packages: booktabs, amsmath, graphicx
+\begin{table}[htbp]
+\centering
+\small
+\caption{Executable counterfactual battery. The observed gap is the clean score minus the mean of the two mutation scores.}
+\label{tab:delta-transfer-cf}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{lrrrrrrr}
+\toprule
+Model & L0 & L1 & L2 & L3 Spec. & $\Delta_{\text{CF}} \downarrow$ & Repair & PRV Reward \\
+\midrule
+gpt-4o-mini (en-US) & 0.382 & 0.714 & 0.984 & 0.000 & -0.467 & 1.000 & 0.603 \\
+gpt-4o-mini (zh-CN) & 0.328 & 0.706 & 0.978 & 0.000 & -0.515 & 1.000 & 0.588 \\
+gpt-4.1-mini (en-US) & 0.907 & 0.812 & 0.834 & 0.583 & 0.084 & 0.750 & 0.809 \\
+gpt-4.1 (en-US) & 0.939 & 0.874 & 0.879 & 0.833 & 0.062 & 0.833 & 0.877 \\
+gemini-3.5-flash-lite (en-US) & 0.831 & 0.916 & 0.719 & 0.417 & 0.013 & 0.667 & 0.756 \\
+gemini-3.5-flash-lite (zh-CN) & 0.808 & 0.888 & 0.778 & 0.583 & -0.024 & 0.792 & 0.783 \\
+gemini-3.8-flash (en-US) & 0.786 & 0.998 & 0.692 & 0.750 & -0.059 & 0.833 & 0.806 \\
+\midrule
+\multicolumn{8}{l}{Paired pathway bootstrap (95\% intervals)} \\
+Model & \multicolumn{2}{r}{Clean} & \multicolumn{3}{r}{Mean mutated} & \multicolumn{2}{r}{Observed gap} \\
+gpt-4o-mini (en-US) & \multicolumn{2}{r}{0.382 [0.311, 0.501]} & \multicolumn{3}{r}{0.849 [0.816, 0.894]} & \multicolumn{2}{r}{-0.467 [-0.558, -0.329]} \\
+gpt-4o-mini (zh-CN) & \multicolumn{2}{r}{0.328 [0.311, 0.344]} & \multicolumn{3}{r}{0.842 [0.807, 0.891]} & \multicolumn{2}{r}{-0.515 [-0.566, -0.470]} \\
+gpt-4.1-mini (en-US) & \multicolumn{2}{r}{0.907 [0.785, 0.978]} & \multicolumn{3}{r}{0.823 [0.692, 0.929]} & \multicolumn{2}{r}{0.084 [-0.100, 0.257]} \\
+gpt-4.1 (en-US) & \multicolumn{2}{r}{0.939 [0.894, 0.978]} & \multicolumn{3}{r}{0.877 [0.727, 0.988]} & \multicolumn{2}{r}{0.062 [-0.064, 0.207]} \\
+gemini-3.5-flash-lite (en-US) & \multicolumn{2}{r}{0.831 [0.662, 0.944]} & \multicolumn{3}{r}{0.818 [0.715, 0.903]} & \multicolumn{2}{r}{0.013 [-0.160, 0.161]} \\
+gemini-3.5-flash-lite (zh-CN) & \multicolumn{2}{r}{0.808 [0.651, 0.928]} & \multicolumn{3}{r}{0.833 [0.732, 0.913]} & \multicolumn{2}{r}{-0.024 [-0.193, 0.138]} \\
+gemini-3.8-flash (en-US) & \multicolumn{2}{r}{0.786 [0.635, 0.909]} & \multicolumn{3}{r}{0.845 [0.717, 0.950]} & \multicolumn{2}{r}{-0.059 [-0.294, 0.145]} \\
+\bottomrule
+\end{tabular}}
+\end{table}

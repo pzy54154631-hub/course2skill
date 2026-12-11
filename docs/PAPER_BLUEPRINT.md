@@ -148,6 +148,25 @@ Risk differences subtract the comparator from two-step EVSI. The paired bootstra
 
 At each shift, the simulator moves prior mass away from the modal state and perturbs the pass probabilities by alternating signs across probe–state pairs. At $\delta=0.15$, myopic EVSI has lower exact total risk (0.765 versus 0.770), while two-step EVSI has lower misdiagnosis probability (0.451 versus 0.546). This crossover applies to this perturbation and loss matrix. Establishing a depth-selection rule would require a separate validation design.
 
+### 4.4 Table 4: Live Cross-Family Frontier LLM Evaluation on `DeltaTransfer-Bench` (336 Live Executable Evaluations)
+
+We evaluated **5 real frontier models across two providers** (OpenAI `gpt-4o-mini`, `gpt-4.1-mini`, `gpt-4.1`; Google `gemini-3.5-flash-lite`, `gemini-3.8-flash`) on all **48 executable counterfactual tasks** (`seed=42, severity=1.0`, `temperature=0.0`, 7 live runs including bilingual `zh-CN` runs for `gpt-4o-mini` and `gemini-3.5-flash-lite`; complete artifacts in `eval/reports/live_llm_benchmark.{json,md,tex}`):
+
+| Live Model (Prompt Lang) | `L0` Clean | `L1` Single | `L2` Compound | `L3` Specificity | $\Delta_{\text{CF}} \downarrow$ | Repair Rate | Mean PRV | Parse Rate |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `gpt-4o-mini` (`zh-CN`) | 0.328 | 0.706 | 0.978 | **0.000** | -0.515 | 1.000 | 0.588 | 1.000 |
+| `gpt-4o-mini` (`en-US`) | 0.382 | 0.714 | 0.984 | **0.000** | -0.467 | 1.000 | 0.603 | 1.000 |
+| `gemini-3.5-flash-lite` (`en-US`) | 0.831 | 0.916 | 0.719 | 0.417 | +0.013 | 0.667 | 0.756 | 1.000 |
+| `gemini-3.5-flash-lite` (`zh-CN`) | 0.808 | 0.888 | 0.778 | 0.583 | -0.024 | 0.792 | 0.783 | 1.000 |
+| `gemini-3.8-flash` (`en-US`) | 0.786 | **0.998** | 0.692 | 0.750 | -0.059 | 0.833 | 0.806 | 0.938 |
+| `gpt-4.1-mini` (`en-US`) | 0.907 | 0.812 | 0.834 | 0.583 | +0.084 | 0.750 | 0.809 | 1.000 |
+| **`gpt-4.1`** (`en-US`) | **0.939** | 0.874 | 0.879 | **0.833** | +0.062 | 0.833 | **0.877** | 1.000 |
+
+**Three Real-World Frontier Findings:**
+1. **Empirical Confirmation of the Over-Cautious Paranoia Mode (`gpt-4o-mini`):** Both English and Chinese runs of `gpt-4o-mini` flag violations indiscriminately across all levels—scoring `0.978–0.984` on `L2` and `1.000` repair while collapsing to **`0.000` `L3` Null-Trap Specificity** (`100%` false-alarm rate) and `0.328–0.382` on `L0`. Without our `L3` control axis, naive mutation-only benchmarks would misclassify this failure mode as high performance.
+2. **Compound Failure Cliff (`gemini-3.8-flash`):** While `gemini-3.8-flash` solves single-assumption mutations nearly perfectly (`L1 = 0.998`), compound two-violation failures drop **30.6 percentage points** (`L2 = 0.692`, with 3/48 tasks exhausting the 2,048-token thinking budget prior to JSON emission, `parse = 0.938`).
+3. **Persistent Gap vs. Executable Telemetry Grounding:** Even flagship `gpt-4.1` achieves `0.877` mean PRV (`0.833` repair, `0.833` `L3` specificity, and `0.667` repair on `ds_math` with `0.000` `L3` specificity across all 7 live runs on `bio_health`), leaving a **12.2-point gap** below telemetry-grounded neuro-symbolic verification (`0.999`).
+
 ---
 
 ## 5. Verifiable RLVR / Process-Reward Training Pipeline (`SFT / DPO / GRPO`)

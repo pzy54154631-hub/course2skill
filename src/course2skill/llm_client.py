@@ -102,7 +102,7 @@ def validate_llm_base_url(url: str) -> str:
 LLM_PRESETS = {
     "openai": ("https://api.openai.com/v1", "gpt-4o-mini"),
     "openrouter": ("https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
-    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-3.5-flash-lite"),
     "ollama": ("http://localhost:11434/v1", "qwen2.5"),
     "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat"),
     "qwen": ("https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
@@ -290,8 +290,14 @@ class LLMClient:
                         or not isinstance(arguments, str)):
                     raise ValueError
                 seen.add(ident)
-                tool_calls.append({"id": ident, "type": "function",
-                                   "function": {"name": name, "arguments": arguments}})
+                entry = {"id": ident, "type": "function",
+                         "function": {"name": name, "arguments": arguments}}
+                extra = call.get("extra_content")
+                if isinstance(extra, dict):
+                    encoded_extra = json.dumps(extra, ensure_ascii=False)
+                    if len(encoded_extra) <= 8192 and (not self._key or self._key not in encoded_extra):
+                        entry["extra_content"] = extra
+                tool_calls.append(entry)
         except (ValueError, TypeError, LookupError):
             raise ProviderError(kind="invalid_response") from None
         usage = data.get("usage") if isinstance(data, dict) else None

@@ -1222,3 +1222,16 @@ def test_cli_copilot_and_serve_expose_the_database_option(tmp_path):
         assert failed.exit_code == 2 and "PRIVATE" not in failed.output
     assert "--db-path" in runner.invoke(cli, ["serve", "--help"]).stdout
     assert "--jd-file" in runner.invoke(cli, ["copilot", "--help"]).stdout
+
+
+def test_complete_with_tools_preserves_provider_extra_content():
+    from course2skill.llm_client import LLM_PRESETS
+    sig = {"google": {"thought_signature": "EqQBCqEB_test_signature_123"}}
+    raw_call = {**tool_call("c1", "map_course_to_pathways", {"courses": ["Econometrics"]}),
+                "extra_content": sig}
+    handler, _ = scripted(reply({"content": None, "tool_calls": [raw_call]}))
+    client = LLMClient(base_url="http://127.0.0.1:11434/v1", model="gemini-3.5-flash-lite",
+                       api_key="test-secret-key", transport=httpx.MockTransport(handler))
+    out = client.complete_with_tools([{"role": "user", "content": "Map Econometrics"}])
+    assert out["tool_calls"][0]["extra_content"] == sig
+    assert LLM_PRESETS["gemini"][1] == "gemini-3.5-flash-lite"

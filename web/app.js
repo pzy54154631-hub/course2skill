@@ -2242,7 +2242,7 @@ const PRESETS = {
   'Moonshot Kimi': ['https://api.moonshot.cn/v1', 'moonshot-v1-8k'],
   'Zhipu GLM': ['https://open.bigmodel.cn/api/paas/v4', 'glm-4-plus'],
   OpenRouter: ['https://openrouter.ai/api/v1', 'openai/gpt-4o-mini'],
-  Gemini: ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-2.5-flash'],
+  Gemini: ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.5-flash-lite'],
   'Local Ollama': ['http://localhost:11434/v1', 'qwen2.5'],
   Custom: ['', ''],
 };
