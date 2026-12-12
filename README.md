@@ -1,6 +1,10 @@
 # Course2Skill
 
-> **Stage 3 of the 3-Repo Open-Source Suite (`TransferFit` → `SyllabusGuard` → `Course2Skill`)**  
+[![CI](https://github.com/pzy54154631-hub/course2skill/actions/workflows/ci.yml/badge.svg)](https://github.com/pzy54154631-hub/course2skill/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/pzy54154631-hub/course2skill)](https://github.com/pzy54154631-hub/course2skill/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+
+> **Stage 3 of the 3-Repo Open-Source Suite ([TransferFit](https://github.com/pzy54154631-hub/transferfit) → [SyllabusGuard](https://github.com/pzy54154631-hub/syllabusguard) → `Course2Skill`)**  
 > Explore how a college course changes on the job, then turn that gap into interview practice or a project draft. Built for students preparing for roles in China, the US and global teams.
 > [中文文档 (README.zh-CN.md)](./README.zh-CN.md) · [Contributing](./CONTRIBUTING.md) · [Roadmap](./ROADMAP.md) · [MIT License](./LICENSE)
 
