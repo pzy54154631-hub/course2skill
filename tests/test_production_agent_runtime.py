@@ -1220,8 +1220,9 @@ def test_cli_copilot_and_serve_expose_the_database_option(tmp_path):
                       ["copilot", EN_GOAL, "--db-path", str(database), "--workspace-id", "ws_missing_0000"]):
         failed = runner.invoke(cli, arguments)
         assert failed.exit_code == 2 and "PRIVATE" not in failed.output
-    assert "--db-path" in runner.invoke(cli, ["serve", "--help"]).stdout
-    assert "--jd-file" in runner.invoke(cli, ["copilot", "--help"]).stdout
+    ansi = lambda s: re.sub(r"\x1b\[[0-9;]*m", "", s)
+    assert "--db-path" in ansi(runner.invoke(cli, ["serve", "--help"]).stdout)
+    assert "--jd-file" in ansi(runner.invoke(cli, ["copilot", "--help"]).stdout)
 
 
 def test_complete_with_tools_preserves_provider_extra_content():

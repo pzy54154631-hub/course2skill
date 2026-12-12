@@ -376,7 +376,21 @@ def test_benchmark_summary_recomputes_when_the_report_is_unusable(monkeypatch, t
     assert computed["counterfactual_benchmark"]["task_count"] == 48
     assert set(computed["counterfactual_benchmark"]) == set(stored["counterfactual_benchmark"])
     assert set(computed["sequential_evsi_ablation"]) == set(stored["sequential_evsi_ablation"])
-    assert computed["counterfactual_benchmark"]["agents"] == stored["counterfactual_benchmark"]["agents"]
+    def _assert_nested_approx(a, b):
+        if isinstance(a, dict) and isinstance(b, dict):
+            assert set(a) == set(b)
+            for k in a:
+                _assert_nested_approx(a[k], b[k])
+        elif isinstance(a, list) and isinstance(b, list):
+            assert len(a) == len(b)
+            for x, y in zip(a, b):
+                _assert_nested_approx(x, y)
+        elif isinstance(a, float) or isinstance(b, float):
+            assert a == pytest.approx(b, rel=1e-9, abs=1e-9)
+        else:
+            assert a == b
+
+    _assert_nested_approx(computed["counterfactual_benchmark"]["agents"], stored["counterfactual_benchmark"]["agents"])
     assert "per_task" not in json.dumps(computed) and clean(json.dumps(computed))
 
 
@@ -568,7 +582,9 @@ def test_cli_help_lists_lab_beside_every_existing_command():
         assert command in listed
     lab_help = runner.invoke(cli, ["lab", "--help"]).stdout
     assert "simulate" in lab_help and "benchmark" in lab_help
-    assert "--severity" in runner.invoke(cli, ["lab", "simulate", "--help"]).stdout
+    import re
+    ansi = lambda s: re.sub(r"\x1b\[[0-9;]*m", "", s)
+    assert "--severity" in ansi(runner.invoke(cli, ["lab", "simulate", "--help"]).stdout)
 
 
 # ---------------------------------------------------------------- downstream skill and web assets
